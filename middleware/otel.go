@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/finemcp/finemcp"
@@ -120,6 +121,9 @@ func OTel(opts ...OTelOption) finemcp.Middleware {
 
 			// ── Tracing ─────────────────────────────────────────
 			if cfg.enableTracing {
+				// Continue the caller's trace when the request carries W3C
+				// trace context in _meta (traceparent, tracestate, baggage).
+				ctx = extractMetaTraceContext(ctx)
 				spanAttrs := []attribute.KeyValue{
 					attribute.String("mcp.tool.name", toolName),
 				}
@@ -207,4 +211,31 @@ func formatRequestID(id any) string {
 	default:
 		return fmt.Sprintf("%v", v)
 	}
+}
+
+// metaPropagator decodes W3C trace context and baggage from a request's _meta.
+var metaPropagator = propagation.NewCompositeTextMapPropagator(
+	propagation.TraceContext{}, propagation.Baggage{})
+
+// extractMetaTraceContext returns ctx carrying the remote span context and
+// baggage found in the request _meta. A valid span already in ctx (for example
+// from an HTTP middleware) takes precedence, and malformed values are ignored.
+func extractMetaTraceContext(ctx context.Context) context.Context {
+	if trace.SpanContextFromContext(ctx).IsValid() {
+		return ctx
+	}
+	meta := finemcp.MetaFromCtx(ctx)
+	if meta == nil {
+		return ctx
+	}
+	carrier := propagation.MapCarrier{}
+	for _, k := range [...]string{"traceparent", "tracestate", "baggage"} {
+		if v, ok := meta[k].(string); ok {
+			carrier[k] = v
+		}
+	}
+	if len(carrier) == 0 {
+		return ctx
+	}
+	return metaPropagator.Extract(ctx, carrier)
 }
