@@ -97,7 +97,7 @@ func (s *Server) handleNotification(ctx context.Context, req *JSONRPCRequest) {
 }
 
 // handleRequest routes JSON-RPC requests to the correct method handler.
-func (s *Server) handleRequest(ctx context.Context, req *JSONRPCRequest) (*JSONRPCResponse, error) {
+func (s *Server) handleRequest(ctx context.Context, req *JSONRPCRequest) (resp *JSONRPCResponse, err error) {
 	// Let's create a cancellable context
 	var cancel context.CancelFunc
 	ctx, cancel = context.WithCancel(ctx)
@@ -140,8 +140,53 @@ func (s *Server) handleRequest(ctx context.Context, req *JSONRPCRequest) (*JSONR
 		return s.handleInitialize(ctx, req)
 	}
 
+	// Per-request protocol metadata (MCP 2026-07-28). A request that carries
+	// io.modelcontextprotocol/protocolVersion in _meta is validated here.
+	rm, rmErr := parseRequestMeta(meta)
+	if rmErr != nil {
+		return NewErrorResponse(req.ID, ErrCodeInvalidParams, rmErr.Error()), nil
+	}
+	stateless := false
+	if rm != nil {
+		if req.Method != methodServerDiscover {
+			if !s.supportsVersion(rm.ProtocolVersion) {
+				return s.unsupportedVersionResponse(req.ID, rm.ProtocolVersion), nil
+			}
+			if isStatelessVersion(rm.ProtocolVersion) && !rm.hasClientCapabilities {
+				return NewErrorResponse(req.ID, ErrCodeInvalidParams,
+					"_meta."+metaKeyClientCapabilities+" is required"), nil
+			}
+		}
+		stateless = isStatelessVersion(rm.ProtocolVersion) && s.supportsVersion(rm.ProtocolVersion)
+		ctx = withRequestMeta(ctx, rm)
+	}
+	if stateless && (req.Method == methodPing || req.Method == methodLoggingSetLevel ||
+		req.Method == methodResourcesSubscribe || req.Method == methodResourcesUnsubscribe) {
+		// Removed in 2026-07-28: ping is replaced by server/discover, the
+		// log level travels in each request's _meta, and resource
+		// subscriptions moved into subscriptions/listen.
+		return NewErrorResponse(req.ID, ErrCodeMethodNotFound, "method not found: "+req.Method), nil
+	}
+	if stateless {
+		// Results to 2026-07-28 requests carry resultType and, for
+		// cacheable methods, ttlMs and cacheScope.
+		defer func() {
+			if err == nil && resp != nil {
+				s.decorateResult(req.Method, resp)
+			}
+		}()
+	}
+
+	// server/discover (MCP 2026-07-28) is stateless and, like initialize,
+	// is allowed before any handshake.
+	if req.Method == methodServerDiscover {
+		return s.handleServerDiscover(ctx, req)
+	}
+
 	// All other methods require initialization.
-	if !s.initialized.Load() {
+	// Stateless (2026-07-28) requests carry their own version and capabilities,
+	// so they do not depend on a prior initialize.
+	if !stateless && !s.initialized.Load() {
 		return NewErrorResponse(req.ID, ErrCodeInvalidRequest, errNotInitialized.Error()), nil
 	}
 
@@ -191,6 +236,8 @@ func (s *Server) handleRequest(ctx context.Context, req *JSONRPCRequest) (*JSONR
 		return s.handleResourcesTemplatesList(ctx, req)
 	case methodRootsList:
 		return s.handleRootsList(req)
+	case methodSubscriptionsListen:
+		return s.handleSubscriptionsListen(ctx, req)
 	case methodResourcesSubscribe:
 		return s.handleResourcesSubscribe(ctx, req)
 	case methodResourcesUnsubscribe:
@@ -259,6 +306,31 @@ func (s *Server) handleInitialize(ctx context.Context, req *JSONRPCRequest) (*JS
 	s.mu.Unlock()
 	s.initialized.Store(true)
 
+	result := InitializeResult{
+		ProtocolVersion: negotiated,
+		Capabilities:    s.buildCapabilities(ctx),
+		ServerInfo:      s.processInfo(),
+		Instructions:    s.instructions,
+	}
+
+	return NewResponse(req.ID, result), nil
+}
+
+// processInfo returns the server's identity as advertised to clients.
+func (s *Server) processInfo() ProcessInfo {
+	return ProcessInfo{
+		Name:        s.name,
+		Version:     s.version,
+		Title:       s.title,
+		Description: s.description,
+		WebsiteURL:  s.websiteURL,
+		Icons:       s.icons,
+	}
+}
+
+// buildCapabilities assembles the ServerCapabilities advertised by both
+// initialize and server/discover.
+func (s *Server) buildCapabilities(ctx context.Context) ServerCapabilities {
 	// Only advertise unsolicited-notification capabilities when the transport
 	// has injected both a NotificationSender and a stable SubscriberID.
 	// A sender without a subscriber ID means resources/subscribe would always
@@ -266,29 +338,17 @@ func (s *Server) handleInitialize(ctx context.Context, req *JSONRPCRequest) (*JS
 	// capabilities either.
 	hasNotifChan := NotificationSenderFromCtx(ctx) != nil && SubscriberIDFromCtx(ctx) != ""
 
-	result := InitializeResult{
-		ProtocolVersion: negotiated,
-		Capabilities: ServerCapabilities{
-			Tools: &ToolCapability{
-				ListChanged: hasNotifChan,
-			},
-			Resources: &ResourceCapability{
-				Subscribe:   s.enableSubs && hasNotifChan,
-				ListChanged: hasNotifChan,
-			},
-			Prompts: &PromptCapability{
-				ListChanged: hasNotifChan,
-			},
+	caps := ServerCapabilities{
+		Tools: &ToolCapability{
+			ListChanged: hasNotifChan,
 		},
-		ServerInfo: ProcessInfo{
-			Name:        s.name,
-			Version:     s.version,
-			Title:       s.title,
-			Description: s.description,
-			WebsiteURL:  s.websiteURL,
-			Icons:       s.icons,
+		Resources: &ResourceCapability{
+			Subscribe:   s.enableSubs && hasNotifChan,
+			ListChanged: hasNotifChan,
 		},
-		Instructions: s.instructions,
+		Prompts: &PromptCapability{
+			ListChanged: hasNotifChan,
+		},
 	}
 
 	// Advertise logging capability when a log handler is registered.
@@ -296,12 +356,12 @@ func (s *Server) handleInitialize(ctx context.Context, req *JSONRPCRequest) (*JS
 	hasLogHandler := s.logHandler != nil
 	s.mu.RUnlock()
 	if hasLogHandler {
-		result.Capabilities.Logging = &LoggingCapability{}
+		caps.Logging = &LoggingCapability{}
 	}
 
 	// Advertise task capabilities when a TaskStore is configured.
 	if s.taskStore != nil {
-		result.Capabilities.Tasks = &TaskCapability{
+		caps.Tasks = &TaskCapability{
 			List:   struct{}{},
 			Cancel: struct{}{},
 			Requests: &TaskRequestsCapability{
@@ -314,10 +374,24 @@ func (s *Server) handleInitialize(ctx context.Context, req *JSONRPCRequest) (*JS
 
 	// Advertise completion capability when any completer is registered.
 	if s.hasCompleters() {
-		result.Capabilities.Completions = &CompletionCapability{}
+		caps.Completions = &CompletionCapability{}
 	}
 
-	return NewResponse(req.ID, result), nil
+	return caps
+}
+
+// handleServerDiscover implements server/discover (MCP 2026-07-28). It is
+// stateless: it needs no prior initialize and changes no server state.
+func (s *Server) handleServerDiscover(ctx context.Context, req *JSONRPCRequest) (*JSONRPCResponse, error) {
+	return NewResponse(req.ID, DiscoverResult{
+		ResultType:        ResultTypeComplete,
+		SupportedVersions: append([]string(nil), s.supportedVersions...),
+		Capabilities:      s.buildCapabilities(ctx),
+		ServerInfo:        s.processInfo(),
+		Instructions:      s.instructions,
+		TTLMs:             s.cacheTTLMs,
+		CacheScope:        CacheScopePublic,
+	}), nil
 }
 
 // negotiateVersion returns the protocol version to use for this session.
@@ -402,10 +476,11 @@ func toolToInfo(t *Tool) ToolInfo {
 		schema = map[string]string{"type": "object"}
 	}
 	return ToolInfo{
-		Name:        t.Name,
-		Description: t.Description,
-		InputSchema: schema,
-		Annotations: t.Annotations,
+		Name:         t.Name,
+		Description:  t.Description,
+		InputSchema:  schema,
+		OutputSchema: t.OutputSchema,
+		Annotations:  t.Annotations,
 	}
 }
 
