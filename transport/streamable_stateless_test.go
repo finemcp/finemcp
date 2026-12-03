@@ -1,0 +1,175 @@
+package transport_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/finemcp/finemcp"
+	"github.com/finemcp/finemcp/client"
+	"github.com/finemcp/finemcp/client/transport/streamable"
+	"github.com/finemcp/finemcp/transport"
+)
+
+const statelessVersion = "2026-07-28"
+
+func statelessTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	s := finemcp.NewServer("test", "1.0",
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+	tool, _ := finemcp.NewTool("ping", func(_ context.Context, _ []byte) ([]byte, error) {
+		return []byte("pong"), nil
+	})
+	if err := s.RegisterTool(tool); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(transport.StreamableHandler(s))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func statelessBody(method string, params map[string]any) string {
+	if params == nil {
+		params = map[string]any{}
+	}
+	params["_meta"] = map[string]any{
+		finemcp.MetaKeyProtocolVersion:    statelessVersion,
+		finemcp.MetaKeyClientCapabilities: map[string]any{},
+	}
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	return string(b)
+}
+
+func postWithHeaders(t *testing.T, url, body string, hdr map[string]string) (*http.Response, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+func TestStreamable_StatelessNeedsNoSession(t *testing.T) {
+	ts := statelessTestServer(t)
+	resp, body := postWithHeaders(t, ts.URL, statelessBody("tools/list", nil),
+		map[string]string{"Mcp-Method": "tools/list"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", resp.StatusCode, body)
+	}
+	if resp.Header.Get("Mcp-Session-Id") != "" {
+		t.Error("stateless response must not set Mcp-Session-Id")
+	}
+	if !strings.Contains(body, `"resultType":"complete"`) || !strings.Contains(body, `"ping"`) {
+		t.Errorf("unexpected body: %s", body)
+	}
+}
+
+func TestStreamable_StatelessToolCallWithNameHeader(t *testing.T) {
+	ts := statelessTestServer(t)
+	resp, body := postWithHeaders(t, ts.URL,
+		statelessBody("tools/call", map[string]any{"name": "ping"}),
+		map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "ping"})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "pong") {
+		t.Fatalf("status = %d, body = %s", resp.StatusCode, body)
+	}
+}
+
+func TestStreamable_StatelessHeaderMismatch(t *testing.T) {
+	ts := statelessTestServer(t)
+	tests := map[string]struct {
+		body string
+		hdr  map[string]string
+	}{
+		"missing Mcp-Method":     {statelessBody("tools/list", nil), nil},
+		"wrong Mcp-Method":       {statelessBody("tools/list", nil), map[string]string{"Mcp-Method": "prompts/list"}},
+		"missing Mcp-Name":       {statelessBody("tools/call", map[string]any{"name": "ping"}), map[string]string{"Mcp-Method": "tools/call"}},
+		"wrong Mcp-Name":         {statelessBody("tools/call", map[string]any{"name": "ping"}), map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "other"}},
+		"wrong Mcp-Name for uri": {statelessBody("resources/read", map[string]any{"uri": "file:///a"}), map[string]string{"Mcp-Method": "resources/read", "Mcp-Name": "file:///b"}},
+	}
+	for name, tc := range tests {
+		resp, body := postWithHeaders(t, ts.URL, tc.body, tc.hdr)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", name, resp.StatusCode)
+		}
+		var env struct {
+			Error struct{ Code int } `json:"error"`
+		}
+		_ = json.Unmarshal([]byte(body), &env)
+		if env.Error.Code != finemcp.ErrCodeHeaderMismatch {
+			t.Errorf("%s: error code = %d, want %d (body %s)", name, env.Error.Code, finemcp.ErrCodeHeaderMismatch, body)
+		}
+	}
+}
+
+func TestStreamable_HandshakeClientsUnaffectedByHeaders(t *testing.T) {
+	ts, _ := newStreamableServer(t)
+	resp := postStreamable(t, ts.URL, "", initBody())
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Mcp-Session-Id") == "" {
+		t.Fatalf("handshake flow broke: status %d, session %q", resp.StatusCode, resp.Header.Get("Mcp-Session-Id"))
+	}
+}
+
+func TestStreamable_ClientEndToEnd_Stateless(t *testing.T) {
+	ts := statelessTestServer(t)
+	c, err := client.New(streamable.New(streamable.Config{URL: ts.URL}),
+		client.Options{ProtocolVersion: statelessVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), streamableTestTimeout)
+	defer cancel()
+	if _, err := c.Initialize(ctx); err != nil {
+		t.Fatalf("Initialize: %v", err)
+	}
+	if c.NegotiatedVersion() != statelessVersion {
+		t.Fatalf("negotiated %q, want %q", c.NegotiatedVersion(), statelessVersion)
+	}
+	tools, err := c.ListTools(ctx, finemcp.ListParams{})
+	if err != nil || len(tools.Tools) != 1 {
+		t.Fatalf("ListTools: %v %+v", err, tools)
+	}
+	res, err := c.CallTool(ctx, finemcp.CallToolParams{Name: "ping"})
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool: %v %+v", err, res)
+	}
+	if err := c.Ping(ctx); err != nil {
+		t.Fatalf("Ping (discover): %v", err)
+	}
+}
+
+func TestStreamable_ClientDowngradesAgainstHandshakeServer(t *testing.T) {
+	ts, _ := newStreamableServer(t) // supports only 2025 versions
+	c, err := client.New(streamable.New(streamable.Config{URL: ts.URL}),
+		client.Options{ProtocolVersion: statelessVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), streamableTestTimeout)
+	defer cancel()
+	if _, err := c.Initialize(ctx); err != nil {
+		t.Fatalf("Initialize: %v", err)
+	}
+	if c.NegotiatedVersion() != finemcp.ProtocolVersion {
+		t.Fatalf("negotiated %q, want downgrade to %q", c.NegotiatedVersion(), finemcp.ProtocolVersion)
+	}
+	if _, err := c.ListTools(ctx, finemcp.ListParams{}); err != nil {
+		t.Fatalf("ListTools after downgrade: %v", err)
+	}
+}
