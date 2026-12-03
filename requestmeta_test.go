@@ -3,6 +3,7 @@ package finemcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -385,5 +386,38 @@ func TestToolInfo_OutputSchema(t *testing.T) {
 	b, _ := json.Marshal(toolToInfo(plain))
 	if strings.Contains(string(b), "outputSchema") {
 		t.Errorf("tool without outputSchema must omit the field: %s", b)
+	}
+}
+
+func TestStatelessCapabilitiesGateSamplingAndElicitation(t *testing.T) {
+	var samplingErr, elicitErr error
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion))
+	tool, _ := NewTool("probe", func(ctx context.Context, _ []byte) ([]byte, error) {
+		_, samplingErr = s.CreateMessage(ctx, CreateMessageParams{})
+		_, elicitErr = s.ElicitUser(ctx, ElicitationParams{})
+		return []byte("ok"), nil
+	})
+	if err := s.RegisterTool(tool); err != nil {
+		t.Fatal(err)
+	}
+	call := func(caps string) {
+		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"probe","_meta":{` +
+			`"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+			`"io.modelcontextprotocol/clientCapabilities":` + caps + `}}}`
+		if _, err := s.HandleMessage(context.Background(), []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// No initialize ever ran: a stateless request must be judged by its own
+	// capabilities, not rejected as "not initialized".
+	call(`{}`)
+	if !errors.Is(samplingErr, errSamplingNotSupported) || !errors.Is(elicitErr, errElicitationNotSupported) {
+		t.Errorf("without capabilities: sampling=%v elicitation=%v", samplingErr, elicitErr)
+	}
+	call(`{"sampling":{},"elicitation":{}}`)
+	if errors.Is(samplingErr, errNotInitializedYet) || errors.Is(samplingErr, errSamplingNotSupported) ||
+		errors.Is(elicitErr, errNotInitializedYet) || errors.Is(elicitErr, errElicitationNotSupported) {
+		t.Errorf("with capabilities the gate must pass: sampling=%v elicitation=%v", samplingErr, elicitErr)
 	}
 }

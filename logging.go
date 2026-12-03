@@ -69,7 +69,7 @@ type LogHandler func(ctx context.Context, level LogLevel) error
 // is at least that severe; otherwise it is silently dropped and nil is
 // returned.
 func (s *Server) SendLogMessage(ctx context.Context, level LogLevel, logger string, data any) error {
-	if rm := RequestMetaFromCtx(ctx); rm != nil {
+	if rm := RequestMetaFromCtx(ctx); rm != nil && isStatelessVersion(rm.ProtocolVersion) {
 		if rm.LogLevel == "" || logLevelSeverity[level] < logLevelSeverity[rm.LogLevel] {
 			return nil
 		}

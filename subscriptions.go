@@ -118,13 +118,13 @@ func (s *Server) handleSubscriptionsListen(ctx context.Context, req *JSONRPCRequ
 		return NewErrorResponse(req.ID, ErrCodeInternalError, err.Error()), nil
 	}
 	defer s.RemoveSender(key)
+	defer s.UnsubscribeAll(key)
 	for _, uri := range agreed.ResourceSubscriptions {
 		if err := s.Subscribe(key, uri, filtered); err != nil {
 			gate.Unlock()
 			return NewErrorResponse(req.ID, ErrCodeInternalError, err.Error()), nil
 		}
 	}
-	defer s.UnsubscribeAll(key)
 
 	sender(&JSONRPCNotification{
 		JSONRPC: jsonrpcVersion,
