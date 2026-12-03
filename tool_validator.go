@@ -58,8 +58,10 @@ func validateHandler(handler ToolHandler) error {
 // x-mcp-header declaration. A compliant client would drop such a tool from
 // its tools/list, so failing at registration surfaces the mistake early.
 func validateParamHeaders(tool *Tool) error {
-	if _, err := ParamHeaders(tool.InputSchema); err != nil {
+	decls, err := ParamHeaders(tool.InputSchema)
+	if err != nil {
 		return fmt.Errorf("tool %q: %w", tool.Name, err)
 	}
+	tool.paramHeaders = decls
 	return nil
 }

@@ -679,7 +679,7 @@ func validateComposition(schema map[string]any, val any, path string, defs map[s
 		}
 	}
 	if raw, ok := schema["not"]; ok {
-		if sub, ok := raw.(map[string]any); ok && len(validateBranch(sub, val, path, defs, depth, budget)) == 0 {
+		if sub, ok := asSchema(raw); ok && len(validateBranch(sub, val, path, defs, depth, budget)) == 0 {
 			errs = append(errs, fmt.Sprintf("%s: must not match the not schema", where))
 		}
 	}
@@ -717,8 +717,24 @@ func pathOrInput(path string) string {
 	return path
 }
 
+// asSchema converts a sub-schema value into a schema map. Boolean schemas
+// (valid in JSON Schema 2020-12) become {} (accepts everything) for true and
+// {"not": {}} (accepts nothing) for false.
+func asSchema(v any) (map[string]any, bool) {
+	switch t := v.(type) {
+	case map[string]any:
+		return t, true
+	case bool:
+		if t {
+			return map[string]any{}, true
+		}
+		return map[string]any{"not": map[string]any{}}, true
+	}
+	return nil, false
+}
+
 // schemaList converts a composition keyword value into its sub-schemas.
-// Non-schema entries are skipped; nil means the keyword is absent or malformed.
+// Entries that are not schemas are skipped; nil means the keyword is absent or malformed.
 func schemaList(v any) []map[string]any {
 	arr, ok := v.([]any)
 	if !ok {
@@ -726,7 +742,7 @@ func schemaList(v any) []map[string]any {
 	}
 	out := make([]map[string]any, 0, len(arr))
 	for _, e := range arr {
-		if m, ok := e.(map[string]any); ok {
+		if m, ok := asSchema(e); ok {
 			out = append(out, m)
 		}
 	}

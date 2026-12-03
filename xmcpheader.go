@@ -439,8 +439,7 @@ func (s *Server) ToolParamHeaders(name string) []ParamHeader {
 	if t == nil {
 		return nil
 	}
-	decls, _ := ParamHeaders(t.InputSchema)
-	return decls
+	return t.paramHeaders
 }
 
 type ctxKeyRequestHeaders struct{}
@@ -478,8 +477,7 @@ func (s *Server) ParamHeaderNames() []string {
 	seen := map[string]bool{}
 	var names []string
 	for _, t := range tools {
-		decls, _ := ParamHeaders(t.InputSchema)
-		for _, d := range decls {
+		for _, d := range t.paramHeaders {
 			if n := d.HeaderName(); !seen[n] {
 				seen[n] = true
 				names = append(names, n)

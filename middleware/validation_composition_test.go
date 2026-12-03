@@ -109,3 +109,27 @@ func TestValidation_CircularCompositionTerminates(t *testing.T) {
 		t.Errorf("cyclic allOf must be rejected as too complex, got %s", res)
 	}
 }
+
+func TestComposition_BooleanSchemas(t *testing.T) {
+	prop := func(schema map[string]any) map[string]any {
+		return obj("type", "object", "properties", obj("v", schema))
+	}
+	tests := map[string]struct {
+		schema map[string]any
+		valid  bool
+	}{
+		"anyOf true":        {obj("anyOf", []any{true}), true},
+		"anyOf false":       {obj("anyOf", []any{false}), false},
+		"oneOf true,false":  {obj("oneOf", []any{true, false}), true},
+		"oneOf true,true":   {obj("oneOf", []any{true, true}), false},
+		"not false":         {obj("not", false), true},
+		"not true":          {obj("not", true), false},
+		"allOf true,string": {obj("allOf", []any{true, obj("type", "string")}), true},
+	}
+	for name, tc := range tests {
+		res := compositionResult(t, prop(tc.schema), `{"v":"x"}`)
+		if rejected(res) == tc.valid {
+			t.Errorf("%s: valid=%v but result=%s", name, tc.valid, res)
+		}
+	}
+}

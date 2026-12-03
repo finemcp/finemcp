@@ -21,6 +21,8 @@ type Tool struct {
 	OutputSchema   any              // optional JSON Schema for structuredContent in results
 	Annotations    *ToolAnnotations // optional MCP tool annotations
 	SkipValidation bool             // when true, validation middleware skips this tool
+
+	paramHeaders []ParamHeader // x-mcp-header declarations, set at registration
 }
 
 // ToolAnnotations contains optional hints that describe a tool's behavior to

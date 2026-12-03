@@ -564,7 +564,8 @@ func (h *streamableHandler) handleStatelessPost(w http.ResponseWriter, r *http.R
 }
 
 // writeJSONResponse writes a JSON-RPC response as a single JSON body. Errors
-// carry an HTTP 4xx status: 404 for an unknown method, 400 otherwise.
+// carry an HTTP error status: 404 for an unknown method, 500 for an internal
+// error, 400 otherwise.
 func writeJSONResponse(w http.ResponseWriter, resp *finemcp.JSONRPCResponse) {
 	data, err := json.Marshal(resp)
 	if err != nil {
@@ -574,8 +575,11 @@ func writeJSONResponse(w http.ResponseWriter, resp *finemcp.JSONRPCResponse) {
 	w.Header().Set(headerContentType, "application/json")
 	if resp.Error != nil {
 		status := http.StatusBadRequest
-		if resp.Error.Code == finemcp.ErrCodeMethodNotFound {
+		switch resp.Error.Code {
+		case finemcp.ErrCodeMethodNotFound:
 			status = http.StatusNotFound
+		case finemcp.ErrCodeInternalError:
+			status = http.StatusInternalServerError // server fault: retryable by gateways
 		}
 		w.WriteHeader(status)
 	}
