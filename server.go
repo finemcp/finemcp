@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 var (
@@ -57,6 +58,7 @@ type Server struct {
 
 	initialized       atomic.Bool // true after successful initialize handshake
 	enableSubs        bool        // true if resource subscriptions are enabled
+	cacheTTLMs        int64       // ttlMs advertised on cacheable results (0 = no caching)
 	supportedVersions []string    // protocol versions accepted during negotiation (latest first); set at construction, never modified afterward — safe to read without lock
 	negotiatedVersion string      // the version agreed upon during initialize
 	taskStore         *TaskStore  // optional; set via WithTaskStore
@@ -292,6 +294,19 @@ func WithSupportedVersions(versions ...string) ServerOption {
 		cp := make([]string, len(versions))
 		copy(cp, versions)
 		s.supportedVersions = cp
+	}
+}
+
+// WithCacheTTL sets the freshness hint (ttlMs) advertised on cacheable results
+// (MCP 2026-07-28): server/discover, tools/list, prompts/list, resources/list,
+// resources/read and resources/templates/list. Zero, the default, tells
+// clients not to cache the response. Negative durations are treated as zero.
+func WithCacheTTL(d time.Duration) ServerOption {
+	return func(s *Server) {
+		if d < 0 {
+			d = 0
+		}
+		s.cacheTTLMs = d.Milliseconds()
 	}
 }
 
@@ -558,6 +573,9 @@ func (s *Server) RegisterTool(tool *Tool) error {
 	if err := validateHandler(tool.Handler); err != nil {
 		return err
 	}
+	if err := validateParamHeaders(tool); err != nil {
+		return err
+	}
 
 	s.mu.Lock()
 	if _, exists := s.tools[tool.Name]; exists {
@@ -614,6 +632,9 @@ func (s *Server) RegisterTools(tools ...*Tool) error {
 			return err
 		}
 		if err := validateHandler(t.Handler); err != nil {
+			return err
+		}
+		if err := validateParamHeaders(t); err != nil {
 			return err
 		}
 		if _, dup := seen[t.Name]; dup {

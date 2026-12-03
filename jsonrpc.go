@@ -31,6 +31,23 @@ const (
 	ErrCodeTenantRequired = -32002
 )
 
+// MCP-specification error codes (MCP 2026-07-28). The range -32020 to -32099
+// is reserved for the MCP specification; -32000 to -32019 stays
+// implementation-defined (used above).
+const (
+	// ErrCodeHeaderMismatch indicates that an HTTP header (Mcp-Method,
+	// Mcp-Name) disagrees with the JSON-RPC request body.
+	ErrCodeHeaderMismatch = -32020
+
+	// ErrCodeMissingRequiredClientCapability indicates that the request needs
+	// a client capability the client did not declare.
+	ErrCodeMissingRequiredClientCapability = -32021
+
+	// ErrCodeUnsupportedProtocolVersion indicates that the protocol version
+	// requested in the request _meta is not supported by the server.
+	ErrCodeUnsupportedProtocolVersion = -32022
+)
+
 // JSONRPCRequest represents an incoming JSON-RPC 2.0 request or notification.
 // A notification has no "id" field; use IsNotification() to distinguish.
 type JSONRPCRequest struct {

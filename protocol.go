@@ -48,6 +48,7 @@ const (
 	methodPromptsList            = "prompts/list"
 	methodPromptsGet             = "prompts/get"
 	methodPing                   = "ping"
+	methodServerDiscover         = "server/discover"
 	methodProgress               = "notifications/progress"
 	methodCancelled              = "notifications/cancelled"
 
@@ -85,6 +86,7 @@ const (
 	MethodPromptsList            = methodPromptsList
 	MethodPromptsGet             = methodPromptsGet
 	MethodPing                   = methodPing
+	MethodServerDiscover         = methodServerDiscover
 	MethodProgress               = methodProgress
 	MethodCancelled              = methodCancelled
 	MethodResourcesSubscribe     = methodResourcesSubscribe
@@ -122,6 +124,10 @@ type ClientCaps struct {
 	// Elicitation indicates the client supports elicitation/create requests.
 	// When non-nil, the server may send user prompt requests to the client.
 	Elicitation *ElicitationCapability `json:"elicitation,omitempty"`
+
+	// Extensions advertises optional protocol extensions, keyed by extension
+	// identifier. MCP 2026-07-28.
+	Extensions map[string]any `json:"extensions,omitempty"`
 }
 
 // SamplingCapability signals that the client supports sampling/createMessage.
@@ -185,6 +191,35 @@ type ServerCapabilities struct {
 	Tasks       *TaskCapability       `json:"tasks,omitempty"`
 	Completions *CompletionCapability `json:"completions,omitempty"`
 	Logging     *LoggingCapability    `json:"logging,omitempty"`
+
+	// Extensions advertises optional protocol extensions, keyed by extension
+	// identifier (e.g. "io.modelcontextprotocol/tasks"). MCP 2026-07-28.
+	Extensions map[string]any `json:"extensions,omitempty"`
+}
+
+// ResultTypeComplete is the resultType of an ordinary, finished result
+// (MCP 2026-07-28).
+const ResultTypeComplete = "complete"
+
+// CacheScope values for CacheableResult.cacheScope (MCP 2026-07-28).
+const (
+	CacheScopePublic  = "public"
+	CacheScopePrivate = "private"
+)
+
+// DiscoverResult is the server's response to "server/discover"
+// (MCP 2026-07-28).
+type DiscoverResult struct {
+	ResultType        string             `json:"resultType"`
+	SupportedVersions []string           `json:"supportedVersions"`
+	Capabilities      ServerCapabilities `json:"capabilities"`
+	ServerInfo        ProcessInfo        `json:"serverInfo"`
+	Instructions      string             `json:"instructions,omitempty"`
+	// TTLMs is a freshness hint in milliseconds; CacheScope says whether
+	// shared intermediaries may cache the response.
+	TTLMs      int64          `json:"ttlMs"`
+	CacheScope string         `json:"cacheScope"`
+	Meta       map[string]any `json:"_meta,omitempty"`
 }
 
 // ToolCapability describes the server's tool-related capabilities.
@@ -237,10 +272,12 @@ type ProcessInfo struct {
 
 // ToolInfo is the wire representation of a tool in a tools/list response.
 type ToolInfo struct {
-	Name        string           `json:"name"`
-	Description string           `json:"description,omitempty"`
-	InputSchema any              `json:"inputSchema"`
-	Annotations *ToolAnnotations `json:"annotations,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	InputSchema any    `json:"inputSchema"`
+	// OutputSchema describes the tool's structuredContent, when declared.
+	OutputSchema any              `json:"outputSchema,omitempty"`
+	Annotations  *ToolAnnotations `json:"annotations,omitempty"`
 }
 
 // ListParams contains pagination parameters for any list request
