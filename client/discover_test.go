@@ -388,3 +388,22 @@ func TestStatelessClient_ReconnectRediscovers(t *testing.T) {
 		t.Errorf("version after reconnect = %q", c.NegotiatedVersion())
 	}
 }
+
+func TestStatelessClient_NotificationsCarryMeta(t *testing.T) {
+	tr := newInproc(statelessSrv())
+	c := newStatelessClient(t, tr)
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Notify(context.Background(), "notifications/custom", map[string]any{"k": "v"}); err != nil {
+		t.Fatal(err)
+	}
+	p := tr.lastParams(t, "notifications/custom")
+	meta, _ := p["_meta"].(map[string]any)
+	if meta[finemcp.MetaKeyProtocolVersion] != v2026 {
+		t.Errorf("notification _meta = %v, want protocolVersion %s", meta, v2026)
+	}
+	if p["k"] != "v" {
+		t.Errorf("notification params were not preserved: %v", p)
+	}
+}

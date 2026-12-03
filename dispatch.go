@@ -103,9 +103,11 @@ func (s *Server) handleRequest(ctx context.Context, req *JSONRPCRequest) (resp *
 	ctx, cancel = context.WithCancel(ctx)
 	defer cancel()
 
-	// Track the request for cancellation support, but only when
-	// the request has a non-nil ID to avoid key collisions.
-	if req.ID != nil {
+	// Track the request for cancellation support, but only when the request
+	// has a non-nil ID to avoid key collisions. Stateless requests are not
+	// tracked: with no session, ids from different clients would collide, and
+	// the transport cancels them by closing the connection.
+	if req.ID != nil && !hasStatelessMeta(req.Params) {
 		s.trackRequest(req.ID, cancel)
 		defer s.untrackRequest(req.ID)
 	}
@@ -336,7 +338,10 @@ func (s *Server) buildCapabilities(ctx context.Context) ServerCapabilities {
 	// A sender without a subscriber ID means resources/subscribe would always
 	// be rejected (SubscriberIDFromCtx empty), so we must not advertise those
 	// capabilities either.
-	hasNotifChan := NotificationSenderFromCtx(ctx) != nil && SubscriberIDFromCtx(ctx) != ""
+	// A transport that can hold a request open (Streamable HTTP) serves
+	// subscriptions/listen, which delivers the same notifications.
+	hasNotifChan := (NotificationSenderFromCtx(ctx) != nil && SubscriberIDFromCtx(ctx) != "") ||
+		longLivedFromCtx(ctx)
 
 	caps := ServerCapabilities{
 		Tools: &ToolCapability{
@@ -390,7 +395,7 @@ func (s *Server) handleServerDiscover(ctx context.Context, req *JSONRPCRequest) 
 		ServerInfo:        s.processInfo(),
 		Instructions:      s.instructions,
 		TTLMs:             s.cacheTTLMs,
-		CacheScope:        CacheScopePublic,
+		CacheScope:        s.listCacheScope(),
 	}), nil
 }
 

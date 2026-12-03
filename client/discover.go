@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/finemcp/finemcp"
 )
@@ -40,7 +41,7 @@ func (c *Client) initializeStateless(ctx context.Context) (*finemcp.InitializeRe
 		}
 		return nil, errDiscoverUnavailable
 	}
-	if !containsString(d.SupportedVersions, c.opts.ProtocolVersion) {
+	if !slices.Contains(d.SupportedVersions, c.opts.ProtocolVersion) {
 		// Downgrade: the initialize handshake lets the server pick a version
 		// it supports.
 		return nil, errDiscoverUnavailable
@@ -109,7 +110,7 @@ func (c *Client) rediscoverSession(ctx context.Context) error {
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return fmt.Errorf("unmarshal discover result: %w", err)
 	}
-	if !containsString(d.SupportedVersions, c.opts.ProtocolVersion) {
+	if !slices.Contains(d.SupportedVersions, c.opts.ProtocolVersion) {
 		return fmt.Errorf("%w: requested %s, server supports %v",
 			ErrUnsupportedProtocolVersion, c.opts.ProtocolVersion, d.SupportedVersions)
 	}
@@ -138,7 +139,7 @@ func (c *Client) outboundParams(ctx context.Context, method string, params any) 
 	m := map[string]any{}
 	if params != nil && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &m); err != nil {
-			return raw, nil // not a JSON object; leave untouched
+			return json.RawMessage(raw), nil // not a JSON object; leave untouched
 		}
 	}
 	meta, _ := m["_meta"].(map[string]any)
@@ -176,13 +177,4 @@ func checkResultType(result any) error {
 		return nil
 	}
 	return fmt.Errorf("%w: resultType=%q", ErrInputRequired, rt)
-}
-
-func containsString(list []string, v string) bool {
-	for _, s := range list {
-		if s == v {
-			return true
-		}
-	}
-	return false
 }

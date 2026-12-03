@@ -421,3 +421,26 @@ func TestStatelessCapabilitiesGateSamplingAndElicitation(t *testing.T) {
 		t.Errorf("with capabilities the gate must pass: sampling=%v elicitation=%v", samplingErr, elicitErr)
 	}
 }
+
+func TestStatelessRequestsAreNotTrackedByID(t *testing.T) {
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion))
+	var during int
+	tool, _ := NewTool("probe", func(_ context.Context, _ []byte) ([]byte, error) {
+		s.requestsMu.Lock()
+		during = len(s.requests)
+		s.requestsMu.Unlock()
+		return []byte("ok"), nil
+	})
+	if err := s.RegisterTool(tool); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"jsonrpc":"2.0","id":"c-1","method":"tools/call","params":{"name":"probe","_meta":{` +
+		`"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+		`"io.modelcontextprotocol/clientCapabilities":{}}}}`
+	if _, err := s.HandleMessage(context.Background(), []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if during != 0 {
+		t.Errorf("a stateless request was tracked by its client-chosen id (%d tracked); ids from different clients collide", during)
+	}
+}

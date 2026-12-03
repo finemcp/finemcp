@@ -652,12 +652,18 @@ func validateComposition(schema map[string]any, val any, path string, defs map[s
 	}
 	if subs := schemaList(schema["allOf"]); subs != nil {
 		for _, sub := range subs {
+			if *budget <= 0 {
+				return append(errs, tooComplexError(path))
+			}
 			errs = append(errs, validateBranch(sub, val, path, defs, depth, budget)...)
 		}
 	}
 	if subs := schemaList(schema["anyOf"]); subs != nil {
 		matched := false
 		for _, sub := range subs {
+			if *budget <= 0 {
+				return append(errs, tooComplexError(path))
+			}
 			if len(validateBranch(sub, val, path, defs, depth, budget)) == 0 {
 				matched = true
 				break
@@ -670,6 +676,9 @@ func validateComposition(schema map[string]any, val any, path string, defs map[s
 	if subs := schemaList(schema["oneOf"]); subs != nil {
 		matches := 0
 		for _, sub := range subs {
+			if *budget <= 0 {
+				return append(errs, tooComplexError(path))
+			}
 			if len(validateBranch(sub, val, path, defs, depth, budget)) == 0 {
 				matches++
 			}
@@ -690,7 +699,7 @@ func validateComposition(schema map[string]any, val any, path string, defs map[s
 // from the shared budget.
 func validateBranch(sub map[string]any, val any, path string, defs map[string]any, depth int, budget *int) []string {
 	if *budget <= 0 {
-		return []string{fmt.Sprintf("%s: schema too complex to validate", pathOrInput(path))}
+		return []string{tooComplexError(path)}
 	}
 	*budget--
 	sub = resolveSchema(sub, defs, depth)
@@ -708,6 +717,10 @@ func validateBranch(sub map[string]any, val any, path string, defs map[string]an
 		}
 	}
 	return append(errs, validateValueBody(sub, val, path, defs, depth)...)
+}
+
+func tooComplexError(path string) string {
+	return fmt.Sprintf("%s: schema too complex to validate", pathOrInput(path))
 }
 
 func pathOrInput(path string) string {

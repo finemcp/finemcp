@@ -23,11 +23,14 @@ func (c *Client) paramHeadersFor(tool string) []finemcp.ParamHeader {
 
 // filterToolsParamHeaders drops tools whose x-mcp-header declarations are
 // invalid (logging a warning) and records the declarations of the rest.
-func (c *Client) filterToolsParamHeaders(ctx context.Context, tools []finemcp.ToolInfo) []finemcp.ToolInfo {
+//
+// complete is true when tools is the server's entire list (an unpaginated
+// result): cached entries for tools no longer listed are then discarded.
+func (c *Client) filterToolsParamHeaders(ctx context.Context, tools []finemcp.ToolInfo, complete bool) []finemcp.ToolInfo {
 	kept := tools[:0:0]
 	c.paramMu.Lock()
 	defer c.paramMu.Unlock()
-	if c.paramHeaders == nil {
+	if c.paramHeaders == nil || complete {
 		c.paramHeaders = map[string][]finemcp.ParamHeader{}
 	}
 	for _, t := range tools {
