@@ -173,3 +173,92 @@ func TestStreamable_ClientDowngradesAgainstHandshakeServer(t *testing.T) {
 		t.Fatalf("ListTools after downgrade: %v", err)
 	}
 }
+
+func progressServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	s := finemcp.NewServer("test", "1.0",
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+	var srv = s
+	tool, _ := finemcp.NewTool("work", func(ctx context.Context, _ []byte) ([]byte, error) {
+		finemcp.ReportProgress(ctx, 1, 2)
+		_ = srv.SendLogMessage(ctx, finemcp.LogLevelInfo, "w", "halfway")
+		return []byte("done"), nil
+	})
+	if err := s.RegisterTool(tool); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(transport.StreamableHandler(s))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func workBody() string {
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{
+		"name": "work",
+		"_meta": map[string]any{
+			finemcp.MetaKeyProtocolVersion:    statelessVersion,
+			finemcp.MetaKeyClientCapabilities: map[string]any{},
+			finemcp.MetaKeyLogLevel:           "info",
+			"progressToken":                   "p1",
+		},
+	}})
+	return string(b)
+}
+
+func TestStreamable_StatelessProgressAndLogsStreamOverSSE(t *testing.T) {
+	ts := progressServer(t)
+	resp, body := postWithHeaders(t, ts.URL, workBody(),
+		map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "work"})
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("Content-Type = %q, body %s", ct, body)
+	}
+	for _, want := range []string{"notifications/progress", "notifications/message", `"done"`, "resultType"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("stream is missing %q:\n%s", want, body)
+		}
+	}
+	if strings.LastIndex(body, "notifications/") > strings.LastIndex(body, "resultType") {
+		t.Error("the final result must be the last event")
+	}
+}
+
+func TestStreamable_StatelessPlainJSONWhenSSENotAccepted(t *testing.T) {
+	ts := progressServer(t)
+	resp, body := postWithHeaders(t, ts.URL, workBody(),
+		map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "work", "Accept": "application/json"})
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("Content-Type = %q", ct)
+	}
+	if !strings.Contains(body, `"done"`) {
+		t.Errorf("body = %s", body)
+	}
+}
+
+func TestStreamable_StatelessRequestWithoutNotificationsIsPlainJSON(t *testing.T) {
+	ts := statelessTestServer(t)
+	resp, _ := postWithHeaders(t, ts.URL, statelessBody("tools/call", map[string]any{"name": "ping"}),
+		map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "ping"})
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("a request that sends no notifications must stay plain JSON, got %q", ct)
+	}
+}
+
+func TestStreamable_DiscoverAdvertisesListenCapabilities(t *testing.T) {
+	ts := statelessTestServer(t)
+	_, out := postWithHeaders(t, ts.URL, statelessBody("server/discover", nil),
+		map[string]string{"Mcp-Method": "server/discover"})
+	var env struct {
+		Result struct {
+			Capabilities struct {
+				Tools struct{ ListChanged bool }
+			}
+			CacheScope string
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if !env.Result.Capabilities.Tools.ListChanged {
+		t.Errorf("discover over Streamable HTTP must advertise tools.listChanged: %s", out)
+	}
+}

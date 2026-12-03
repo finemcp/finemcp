@@ -96,6 +96,22 @@ func parseRequestMeta(meta map[string]any) (*RequestMeta, error) {
 	return rm, nil
 }
 
+// hasStatelessMeta reports whether request params carry a 2026-07-28 (or
+// later) io.modelcontextprotocol/protocolVersion in _meta.
+func hasStatelessMeta(params json.RawMessage) bool {
+	if len(params) == 0 {
+		return false
+	}
+	var p struct {
+		Meta map[string]any `json:"_meta"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return false
+	}
+	v, _ := p.Meta[metaKeyProtocolVersion].(string)
+	return v != "" && isStatelessVersion(v)
+}
+
 // remarshal converts a decoded-JSON value into a typed struct.
 func remarshal(v any, out any) error {
 	b, err := json.Marshal(v)

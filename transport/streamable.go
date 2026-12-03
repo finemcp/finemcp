@@ -546,12 +546,15 @@ func (h *streamableHandler) handleStatelessPost(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	if p.method == "subscriptions/listen" && p.hasID {
-		h.serveListen(w, r, body)
+	// Every stateless POST can be answered on a stream, so the server may
+	// advertise subscriptions/listen support.
+	ctx := finemcp.WithLongLivedRequests(r.Context())
+	if p.hasID && (p.method == "subscriptions/listen" || acceptsEventStream(r)) {
+		h.serveStream(w, r, body)
 		return
 	}
 
-	resp, err := h.server.HandleMessage(r.Context(), body)
+	resp, err := h.server.HandleMessage(ctx, body)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -586,12 +589,27 @@ func writeJSONResponse(w http.ResponseWriter, resp *finemcp.JSONRPCResponse) {
 	_, _ = w.Write(data)
 }
 
-// serveListen serves a subscriptions/listen request. The response is an SSE
-// stream that stays open: the acknowledgement and every notification are
-// written as events, and closing the connection cancels the subscription.
-// Errors raised before the stream starts (bad params, auth, unsupported
-// version) are returned as an ordinary HTTP error response.
-func (h *streamableHandler) serveListen(w http.ResponseWriter, r *http.Request, body []byte) {
+// acceptsEventStream reports whether the client accepts a text/event-stream
+// response.
+func acceptsEventStream(r *http.Request) bool {
+	for _, v := range r.Header.Values("Accept") {
+		if strings.Contains(v, "text/event-stream") {
+			return true
+		}
+	}
+	return false
+}
+
+// serveStream serves a stateless request whose response may be a stream. The
+// stream starts lazily, on the first notification the handler sends (progress,
+// log messages, or for subscriptions/listen the acknowledgement); a request
+// that sends none is answered with a plain JSON body. Once the stream is open
+// every notification is written as an event and the final result follows as
+// the last event. For subscriptions/listen the stream stays open until the
+// client disconnects, which cancels the subscription. Errors raised before
+// the stream starts (bad params, auth, unsupported version) are returned as
+// an ordinary HTTP error response.
+func (h *streamableHandler) serveStream(w http.ResponseWriter, r *http.Request, body []byte) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming not supported", http.StatusInternalServerError)
@@ -638,6 +656,8 @@ func (h *streamableHandler) serveListen(w http.ResponseWriter, r *http.Request, 
 
 	ctx := finemcp.WithLongLivedRequests(r.Context())
 	ctx = finemcp.WithNotificationSender(ctx, func(n *finemcp.JSONRPCNotification) { writeEvent(n) })
+	// A request on this path also needs ReportProgress and SendLogMessage to
+	// reach the open stream; the sender above provides both.
 
 	if h.keepAlive > 0 {
 		ticker := time.NewTicker(h.keepAlive)

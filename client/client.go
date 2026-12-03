@@ -620,7 +620,7 @@ func (c *Client) ListTools(ctx context.Context, params finemcp.ListParams) (*fin
 	}
 
 	if c.stateless.Load() {
-		result.Tools = c.filterToolsParamHeaders(ctx, result.Tools)
+		result.Tools = c.filterToolsParamHeaders(ctx, result.Tools, params.Cursor == "" && result.NextCursor == "")
 	}
 
 	c.observability.setSpanOK(ctx)
@@ -1690,6 +1690,14 @@ func (c *Client) executeRequest(ctx context.Context, method string, params any) 
 }
 
 func (c *Client) notify(ctx context.Context, method string, params any) error {
+	if c.stateless.Load() {
+		// MCP 2026-07-28: every message carries its own protocol metadata.
+		p, err := c.outboundParams(ctx, method, params)
+		if err != nil {
+			return fmt.Errorf("client: prepare notification: %w", err)
+		}
+		params = p
+	}
 	msg := struct {
 		JSONRPC string `json:"jsonrpc"`
 		Method  string `json:"method"`

@@ -219,11 +219,9 @@ func paramHeaderType(t any) (string, error) {
 }
 
 func sortParamHeaders(h []ParamHeader) {
-	for i := 1; i < len(h); i++ {
-		for j := i; j > 0 && strings.ToLower(h[j].Name) < strings.ToLower(h[j-1].Name); j-- {
-			h[j], h[j-1] = h[j-1], h[j]
-		}
-	}
+	sort.SliceStable(h, func(i, j int) bool {
+		return strings.ToLower(h[i].Name) < strings.ToLower(h[j].Name)
+	})
 }
 
 // lookupArg follows path through nested argument objects.

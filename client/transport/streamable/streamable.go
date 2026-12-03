@@ -332,9 +332,6 @@ type statelessRequest struct {
 	name   string // params.name (tools/call, prompts/get) or params.uri (resources/read)
 }
 
-// statelessMinVersion is the first protocol version without sessions.
-const statelessMinVersion = "2026-07-28"
-
 // peekStateless reports whether data is a JSON-RPC request carrying
 // io.modelcontextprotocol/protocolVersion (>= 2026-07-28) in params._meta.
 func peekStateless(data []byte) (statelessRequest, bool) {
@@ -349,7 +346,7 @@ func peekStateless(data []byte) (statelessRequest, bool) {
 		} `json:"params"`
 	}
 	if err := json.Unmarshal(data, &p); err != nil || p.Method == "" ||
-		p.Params.Meta.Version < statelessMinVersion {
+		!finemcp.IsStatelessVersion(p.Params.Meta.Version) {
 		return statelessRequest{}, false
 	}
 	var name string
