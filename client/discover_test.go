@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ type inprocTransport struct {
 
 	mu   sync.Mutex
 	sent []json.RawMessage
+	hdrs []http.Header // per sent message: headers requested via context
 	in   chan []byte
 }
 
@@ -45,6 +47,7 @@ func (tr *inprocTransport) Receive(ctx context.Context) ([]byte, error) {
 func (tr *inprocTransport) Send(ctx context.Context, data []byte) error {
 	tr.mu.Lock()
 	tr.sent = append(tr.sent, append(json.RawMessage(nil), data...))
+	tr.hdrs = append(tr.hdrs, finemcp.RequestHeadersFromCtx(ctx))
 	tr.mu.Unlock()
 
 	var req finemcp.JSONRPCRequest
@@ -405,5 +408,138 @@ func TestStatelessClient_NotificationsCarryMeta(t *testing.T) {
 	}
 	if p["k"] != "v" {
 		t.Errorf("notification params were not preserved: %v", p)
+	}
+}
+
+var headerToolSchema = map[string]any{"type": "object", "properties": map[string]any{
+	"region": map[string]any{"type": "string", "x-mcp-header": "Region"},
+}}
+
+func headerSrv(t *testing.T) *finemcp.Server {
+	t.Helper()
+	s := statelessSrv()
+	tool, _ := finemcp.NewTool("deploy", func(_ context.Context, _ []byte) ([]byte, error) {
+		return []byte("ok"), nil
+	}, finemcp.WithInputSchema(headerToolSchema))
+	if err := s.RegisterTool(tool); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// headersOf returns the context headers of the last sent message for method.
+func (tr *inprocTransport) headersOf(method string) http.Header {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for i := len(tr.sent) - 1; i >= 0; i-- {
+		var r struct{ Method string }
+		_ = json.Unmarshal(tr.sent[i], &r)
+		if r.Method == method {
+			return tr.hdrs[i]
+		}
+	}
+	return nil
+}
+
+func TestStatelessClient_CallToolSendsParamHeaders(t *testing.T) {
+	tr := newInproc(headerSrv(t))
+	c := newStatelessClient(t, tr)
+	ctx := context.Background()
+	if _, err := c.Initialize(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ListTools(ctx, finemcp.ListParams{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CallTool(ctx, finemcp.CallToolParams{Name: "deploy", Arguments: json.RawMessage(`{"region":"eu"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.headersOf("tools/call").Get("Mcp-Param-Region"); got != "eu" {
+		t.Errorf("Mcp-Param-Region = %q, want eu", got)
+	}
+	// A bad argument type is reported before anything is sent.
+	if _, err := c.CallTool(ctx, finemcp.CallToolParams{Name: "deploy", Arguments: json.RawMessage(`{"region":5}`)}); err == nil {
+		t.Error("a non-string argument for a string header must fail")
+	}
+}
+
+func TestStatelessClient_CallToolRetriesOnHeaderMismatch(t *testing.T) {
+	tr := newInproc(headerSrv(t))
+	failed := false
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		if method == "tools/call" && !failed {
+			failed = true
+			return nil, &finemcp.JSONRPCError{Code: finemcp.ErrCodeHeaderMismatch, Message: "stale"}, true
+		}
+		return nil, nil, false
+	}
+	c := newStatelessClient(t, tr)
+	ctx := context.Background()
+	if _, err := c.Initialize(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CallTool(ctx, finemcp.CallToolParams{Name: "deploy", Arguments: json.RawMessage(`{"region":"eu"}`)}); err != nil {
+		t.Fatalf("expected a retry after HeaderMismatch: %v", err)
+	}
+	m := tr.methods()
+	calls, lists := 0, 0
+	for _, x := range m {
+		switch x {
+		case "tools/call":
+			calls++
+		case "tools/list":
+			lists++
+		}
+	}
+	if calls != 2 || lists < 1 {
+		t.Errorf("sent %v; want 2 tools/call and a tools/list refresh", m)
+	}
+}
+
+func TestStatelessClient_HeaderMismatchTwiceIsReported(t *testing.T) {
+	tr := newInproc(headerSrv(t))
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		if method == "tools/call" {
+			return nil, &finemcp.JSONRPCError{Code: finemcp.ErrCodeHeaderMismatch, Message: "still wrong"}, true
+		}
+		return nil, nil, false
+	}
+	c := newStatelessClient(t, tr)
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.CallTool(context.Background(), finemcp.CallToolParams{Name: "deploy", Arguments: json.RawMessage(`{"region":"eu"}`)})
+	var re *client.ResponseError
+	if !errors.As(err, &re) || re.Code != finemcp.ErrCodeHeaderMismatch {
+		t.Errorf("err = %v, want the HeaderMismatch error after one retry", err)
+	}
+}
+
+func TestStatelessClient_ListToolsDropsInvalidAndPrunes(t *testing.T) {
+	tr := newInproc(statelessSrv())
+	tools := []any{
+		map[string]any{"name": "good", "inputSchema": headerToolSchema},
+		map[string]any{"name": "bad", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+			"n": map[string]any{"type": "number", "x-mcp-header": "N"}}}},
+	}
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		if method == "tools/list" {
+			return map[string]any{"resultType": "complete", "tools": tools}, nil, true
+		}
+		return nil, nil, false
+	}
+	c := newStatelessClient(t, tr)
+	ctx := context.Background()
+	if _, err := c.Initialize(ctx); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.ListTools(ctx, finemcp.ListParams{})
+	if err != nil || len(res.Tools) != 1 || res.Tools[0].Name != "good" {
+		t.Fatalf("tools = %+v, err %v", res.Tools, err)
+	}
+	// "good" disappears from the server: its declarations must be forgotten.
+	tools = nil
+	if res, err = c.ListTools(ctx, finemcp.ListParams{}); err != nil || len(res.Tools) != 0 {
+		t.Fatalf("tools = %+v, err %v", res.Tools, err)
 	}
 }
