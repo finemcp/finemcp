@@ -63,6 +63,11 @@ const defaultMaxBodySize int64 = 4 << 20
 
 // SSEHandler returns an http.Handler that implements the MCP SSE transport.
 //
+// Deprecation: the HTTP+SSE transport was replaced by Streamable HTTP in MCP
+// 2025-03-26 and does not carry MCP 2026-07-28 requests. Use
+// [StreamableHandler] for new deployments; this handler remains for older
+// clients.
+//
 // The handler serves two endpoints:
 //   - GET  /sse     — opens an SSE stream; sends an "endpoint" event with the
 //     message URL, then streams "message" events for JSON-RPC responses.
