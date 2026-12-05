@@ -1,0 +1,84 @@
+// Command server is a finemcp Streamable HTTP server used by the interop
+// suite (interop/run.sh) to exercise the official TypeScript and Python MCP
+// SDK clients against the 2026-07-28 stateless protocol.
+package main
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+
+	"github.com/finemcp/finemcp"
+	"github.com/finemcp/finemcp/transport"
+)
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:0", "listen address")
+	verbose := flag.Bool("v", false, "log each request")
+	flag.Parse()
+
+	s := finemcp.NewServer("finemcp-interop", "0.0.0",
+		finemcp.WithSupportedVersions("2026-07-28", finemcp.ProtocolVersion))
+
+	register := func(name string, schema map[string]any, h finemcp.ToolHandler) {
+		t, err := finemcp.NewTool(name, h, finemcp.WithInputSchema(schema))
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := s.RegisterTool(t); err != nil {
+			log.Fatal(err)
+		}
+	}
+
+	register("echo", map[string]any{
+		"type":     "object",
+		"required": []string{"text"},
+		"properties": map[string]any{
+			"text":   map[string]any{"type": "string"},
+			"region": map[string]any{"type": "string", "x-mcp-header": "Region"},
+		},
+	}, func(_ context.Context, in []byte) ([]byte, error) { return in, nil })
+
+	register("progress", map[string]any{"type": "object"},
+		func(ctx context.Context, _ []byte) ([]byte, error) {
+			finemcp.ReportProgress(ctx, 1, 2)
+			finemcp.ReportProgress(ctx, 2, 2)
+			return []byte("done"), nil
+		})
+
+	// version reports the protocol version the request arrived under, so a
+	// client that silently fell back to the handshake is caught.
+	register("version", map[string]any{"type": "object"},
+		func(ctx context.Context, _ []byte) ([]byte, error) {
+			if rm := finemcp.RequestMetaFromCtx(ctx); rm != nil {
+				return []byte(rm.ProtocolVersion), nil
+			}
+			return []byte("handshake"), nil
+		})
+
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("http://%s/\n", ln.Addr())
+	h := http.Handler(transport.StreamableHandler(s))
+	if *verbose {
+		inner := h
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if len(body) > 300 {
+				body = body[:300]
+			}
+			log.Printf("%s %s Mcp-Method=%q Session=%q body=%s", r.Method, r.URL.Path,
+				r.Header.Get("Mcp-Method"), r.Header.Get("Mcp-Session-Id"), body)
+			inner.ServeHTTP(w, r)
+		})
+	}
+	log.Fatal(http.Serve(ln, h))
+}

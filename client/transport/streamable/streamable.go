@@ -99,6 +99,7 @@ func (t *Transport) Send(ctx context.Context, data []byte) error {
 	}
 	if stateless, ok := peekStateless(data); ok {
 		// MCP 2026-07-28: no session; the routing headers mirror the body.
+		req.Header.Set("Mcp-Protocol-Version", stateless.version)
 		req.Header.Set("Mcp-Method", stateless.method)
 		if stateless.name != "" {
 			req.Header.Set("Mcp-Name", stateless.name)
@@ -328,8 +329,9 @@ func (t *Transport) enqueue(data []byte) {
 // statelessRequest is the part of an MCP 2026-07-28 request that decides its
 // routing headers.
 type statelessRequest struct {
-	method string
-	name   string // params.name (tools/call, prompts/get) or params.uri (resources/read)
+	version string
+	method  string
+	name    string // params.name (tools/call, prompts/get) or params.uri (resources/read)
 }
 
 // peekStateless reports whether data is a JSON-RPC request carrying
@@ -356,5 +358,5 @@ func peekStateless(data []byte) (statelessRequest, bool) {
 	case "resources/read":
 		name = p.Params.URI
 	}
-	return statelessRequest{method: p.Method, name: name}, true
+	return statelessRequest{version: p.Params.Meta.Version, method: p.Method, name: name}, true
 }

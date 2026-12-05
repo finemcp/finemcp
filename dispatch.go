@@ -282,7 +282,10 @@ func (s *Server) handleRequest(ctx context.Context, req *JSONRPCRequest) (resp *
 //
 // An empty protocolVersion from the client is treated as invalid params.
 func (s *Server) handleInitialize(ctx context.Context, req *JSONRPCRequest) (*JSONRPCResponse, error) {
-	if s.initialized.Load() {
+	// Session-based transports (Streamable HTTP) host many clients on one
+	// Server and mint a session per initialize, so only a connection without
+	// a session identity (stdio) is limited to a single handshake.
+	if s.initialized.Load() && SubscriberIDFromCtx(ctx) == "" {
 		return NewErrorResponse(req.ID, ErrCodeInvalidRequest, errAlreadyInitialized.Error()), nil
 	}
 
