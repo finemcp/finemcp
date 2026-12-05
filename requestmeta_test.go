@@ -394,7 +394,7 @@ func TestStatelessCapabilitiesGateSamplingAndElicitation(t *testing.T) {
 	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion))
 	tool, _ := NewTool("probe", func(ctx context.Context, _ []byte) ([]byte, error) {
 		_, samplingErr = s.CreateMessage(ctx, CreateMessageParams{})
-		_, elicitErr = s.ElicitUser(ctx, ElicitationParams{})
+		_, elicitErr = s.ElicitUser(ctx, ElicitationParams{Message: "m"})
 		return []byte("ok"), nil
 	})
 	if err := s.RegisterTool(tool); err != nil {

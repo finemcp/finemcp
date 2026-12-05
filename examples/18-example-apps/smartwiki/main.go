@@ -755,15 +755,19 @@ func registerTools(s *finemcp.Server) {
 			if !in.Confirm {
 				// Try interactive elicitation for clients that support it.
 				result, err := s.ElicitUser(ctx, finemcp.ElicitationParams{
-					Prompt:  fmt.Sprintf("Permanently delete article %q (%s)? Type 'yes' to confirm.", in.ID, a.Title),
-					Type:    "text",
-					Default: "no",
+					Message: fmt.Sprintf("Permanently delete article %q (%s)?", in.ID, a.Title),
+					RequestedSchema: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"confirm": map[string]any{"type": "boolean", "title": "Confirm", "default": false},
+						},
+					},
 				})
-				if err != nil || result.Cancelled {
+				if err != nil || result.Action == finemcp.ElicitActionCancel {
 					// Elicitation not supported by this client; require explicit confirm.
 					return fmt.Sprintf("To delete article %s (%q), call again with confirm:true.", in.ID, a.Title), nil
 				}
-				if result.Value != "yes" {
+				if confirmed, _ := result.Content["confirm"].(bool); !result.Accepted() || !confirmed {
 					return "Deletion cancelled.", nil
 				}
 			}

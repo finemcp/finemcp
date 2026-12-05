@@ -136,7 +136,24 @@ type SamplingCapability struct{}
 
 // ElicitationCapability signals that the client supports elicitation/create.
 // Per the MCP spec, the capability is an empty object when present.
-type ElicitationCapability struct{}
+type ElicitationCapability struct {
+	// Form and URL declare the supported elicitation modes. An empty
+	// capability ({}) means form mode only, per the MCP specification.
+	Form *struct{} `json:"form,omitempty"`
+	URL  *struct{} `json:"url,omitempty"`
+}
+
+// supportsMode reports whether the client declared support for an elicitation
+// mode ("" means form).
+func (c *ElicitationCapability) supportsMode(mode string) bool {
+	if c == nil {
+		return false
+	}
+	if mode == ElicitModeURL {
+		return c.URL != nil
+	}
+	return c.Form != nil || c.URL == nil // {} and {form:{}} allow form; {url:{}} alone does not
+}
 
 // ProgressParams is the server's payload for the "notifications/progress" notification.
 type ProgressParams struct {

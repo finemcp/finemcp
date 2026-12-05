@@ -57,14 +57,18 @@ func main() {
 				return nil, fmt.Errorf("invalid input: %w", err)
 			}
 			result, err := s.ElicitUser(ctx, finemcp.ElicitationParams{
-				Prompt:  fmt.Sprintf("Are you sure you want to delete %q? Type 'yes' to confirm.", req.Path),
-				Type:    "text",
-				Default: "no",
+				Message: fmt.Sprintf("Are you sure you want to delete %q?", req.Path),
+				RequestedSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"confirm": map[string]any{"type": "boolean", "title": "Confirm", "default": false},
+					},
+				},
 			})
 			if err != nil {
 				return nil, fmt.Errorf("elicitation failed: %w", err)
 			}
-			if result.Cancelled || result.Value != "yes" {
+			if confirmed, _ := result.Content["confirm"].(bool); !result.Accepted() || !confirmed {
 				return []byte("Deletion cancelled."), nil
 			}
 			return []byte(fmt.Sprintf("Deleted %s", req.Path)), nil
