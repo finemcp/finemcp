@@ -189,3 +189,58 @@ func TestStreamable_ParamHeaderClientDropsInvalidTools(t *testing.T) {
 		t.Errorf("tools = %+v, want only \"good\"", res.Tools)
 	}
 }
+
+func TestStreamable_ProtocolVersionHeader(t *testing.T) {
+	_, ts := paramHeaderServer(t)
+	body := statelessBody("tools/list", map[string]any{})
+	base := func(v string) map[string]string {
+		h := map[string]string{"Mcp-Method": "tools/list"}
+		if v != "" {
+			h["Mcp-Protocol-Version"] = v
+		}
+		return h
+	}
+
+	for name, tc := range map[string]struct {
+		version string
+		status  int
+	}{
+		"matching": {statelessVersion, http.StatusOK},
+		"absent":   {"", http.StatusOK},
+		"mismatch": {finemcp.ProtocolVersion, http.StatusBadRequest},
+	} {
+		resp, out := postWithHeaders(t, ts.URL, body, base(tc.version))
+		if resp.StatusCode != tc.status {
+			t.Errorf("%s: status %d, want %d, body %s", name, resp.StatusCode, tc.status, out)
+		}
+		if tc.status == http.StatusBadRequest && !strings.Contains(out, "-32020") {
+			t.Errorf("%s: want HeaderMismatch, got %s", name, out)
+		}
+	}
+}
+
+func TestStreamable_ClientSendsProtocolVersionHeader(t *testing.T) {
+	s, _ := paramHeaderServer(t)
+	var mu sync.Mutex
+	seen := map[string]string{}
+	h := transport.StreamableHandler(s)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.Header.Get("Mcp-Method")] = r.Header.Get("Mcp-Protocol-Version")
+		mu.Unlock()
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	c := newParamHeaderClient(t, ts, client.Options{})
+	if _, err := c.ListTools(context.Background(), finemcp.ListParams{}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, m := range []string{"server/discover", "tools/list"} {
+		if seen[m] != statelessVersion {
+			t.Errorf("%s sent Mcp-Protocol-Version %q, want %q", m, seen[m], statelessVersion)
+		}
+	}
+}

@@ -57,6 +57,14 @@ func (c *Client) initializeStateless(ctx context.Context) (*finemcp.InitializeRe
 
 // applyDiscover records a discover result as the client's session state.
 func (c *Client) applyDiscover(d *finemcp.DiscoverResult) {
+	if d.ServerInfo.Name == "" {
+		// Other SDKs carry the server identity only in result _meta.
+		if raw, ok := d.Meta[finemcp.MetaKeyServerInfo]; ok {
+			if b, err := json.Marshal(raw); err == nil {
+				_ = json.Unmarshal(b, &d.ServerInfo)
+			}
+		}
+	}
 	c.sessionMu.Lock()
 	c.serverInfo = d.ServerInfo
 	c.serverCaps = d.Capabilities
