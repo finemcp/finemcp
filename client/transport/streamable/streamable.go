@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/finemcp/finemcp"
 )
 
 // Config configures the Streamable HTTP client transport.
@@ -90,7 +92,18 @@ func (t *Transport) Send(ctx context.Context, data []byte) error {
 	for k, v := range t.cfg.Headers {
 		req.Header.Set(k, v)
 	}
-	if t.sessionID != "" {
+	for k, vs := range finemcp.RequestHeadersFromCtx(ctx) {
+		for _, v := range vs {
+			req.Header.Add(k, v)
+		}
+	}
+	if stateless, ok := peekStateless(data); ok {
+		// MCP 2026-07-28: no session; the routing headers mirror the body.
+		req.Header.Set("Mcp-Method", stateless.method)
+		if stateless.name != "" {
+			req.Header.Set("Mcp-Name", stateless.name)
+		}
+	} else if t.sessionID != "" {
 		req.Header.Set("Mcp-Session-Id", t.sessionID)
 	}
 
@@ -99,7 +112,7 @@ func (t *Transport) Send(ctx context.Context, data []byte) error {
 		return fmt.Errorf("streamable transport: do request: %w", err)
 	}
 
-	// Capture session ID from the server.
+	// Capture session ID from the server (handshake-based servers only).
 	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
 		t.sessionID = sid
 	}
@@ -112,6 +125,13 @@ func (t *Transport) Send(ctx context.Context, data []byte) error {
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
+		if isJSONRPCError(body) {
+			// A JSON-RPC error carried on a 4xx (HeaderMismatch, unsupported
+			// version, unknown method): deliver it to the caller as the
+			// response to its request instead of an opaque transport error.
+			t.enqueue(body)
+			return nil
+		}
 		return fmt.Errorf("streamable transport: server error %d: %s", resp.StatusCode, string(body))
 	}
 
@@ -130,6 +150,19 @@ func (t *Transport) Send(ctx context.Context, data []byte) error {
 	}
 	t.enqueue(body)
 	return nil
+}
+
+// isJSONRPCError reports whether body is a JSON-RPC error response that
+// names the request it answers (non-null id).
+func isJSONRPCError(body []byte) bool {
+	var m struct {
+		ID    json.RawMessage `json:"id"`
+		Error *struct{}       `json:"error"`
+	}
+	if json.Unmarshal(body, &m) != nil || m.Error == nil {
+		return false
+	}
+	return len(m.ID) > 0 && string(m.ID) != "null"
 }
 
 // Receive blocks until a JSON-RPC message is available from the server.
@@ -290,4 +323,38 @@ func (t *Transport) enqueue(data []byte) {
 	default:
 		// Drop if buffer is full. Callers should use adequately sized inbox.
 	}
+}
+
+// statelessRequest is the part of an MCP 2026-07-28 request that decides its
+// routing headers.
+type statelessRequest struct {
+	method string
+	name   string // params.name (tools/call, prompts/get) or params.uri (resources/read)
+}
+
+// peekStateless reports whether data is a JSON-RPC request carrying
+// io.modelcontextprotocol/protocolVersion (>= 2026-07-28) in params._meta.
+func peekStateless(data []byte) (statelessRequest, bool) {
+	var p struct {
+		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+			URI  string `json:"uri"`
+			Meta struct {
+				Version string `json:"io.modelcontextprotocol/protocolVersion"`
+			} `json:"_meta"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(data, &p); err != nil || p.Method == "" ||
+		!finemcp.IsStatelessVersion(p.Params.Meta.Version) {
+		return statelessRequest{}, false
+	}
+	var name string
+	switch p.Method {
+	case "tools/call", "prompts/get":
+		name = p.Params.Name
+	case "resources/read":
+		name = p.Params.URI
+	}
+	return statelessRequest{method: p.Method, name: name}, true
 }

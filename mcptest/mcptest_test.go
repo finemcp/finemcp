@@ -463,3 +463,25 @@ func TestGoldenFile_Mismatch_FormatJSON(t *testing.T) {
 		t.Errorf("golden = %q", string(got))
 	}
 }
+
+func TestStatelessCallNeedsNoInitialize(t *testing.T) {
+	ts := mcptest.NewServer(t, mcptest.WithStateless(),
+		mcptest.WithTool("echo", func(ctx context.Context, in []byte) ([]byte, error) { return []byte(`"pong"`), nil }))
+
+	resp := ts.StatelessCall(t, "tools/list", nil)
+	mcptest.AssertNoError(t, resp)
+	mcptest.AssertResultType(t, resp, "complete")
+	mcptest.AssertToolCount(t, resp, 1)
+}
+
+func TestDiscoverWorksWithoutInitialize(t *testing.T) {
+	ts := mcptest.NewServer(t, mcptest.WithStateless())
+	resp := ts.Discover(t)
+	mcptest.AssertResultType(t, resp, "complete")
+}
+
+func TestStatelessCallRejectedWithoutOptIn(t *testing.T) {
+	ts := mcptest.NewServer(t)
+	resp := ts.StatelessCall(t, "tools/list", nil)
+	mcptest.AssertError(t, resp, finemcp.ErrCodeUnsupportedProtocolVersion, "unsupported protocol version")
+}

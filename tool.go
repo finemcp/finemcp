@@ -18,8 +18,11 @@ type Tool struct {
 	Simulator      SimulatorFunc // optional dry-run handler for simulation middleware
 	Roles          []string
 	InputSchema    any
+	OutputSchema   any              // optional JSON Schema for structuredContent in results
 	Annotations    *ToolAnnotations // optional MCP tool annotations
 	SkipValidation bool             // when true, validation middleware skips this tool
+
+	paramHeaders []ParamHeader // x-mcp-header declarations, set at registration
 }
 
 // ToolAnnotations contains optional hints that describe a tool's behavior to
@@ -135,6 +138,15 @@ func WithDescription(desc string) ToolOption {
 func WithInputSchema(schema any) ToolOption {
 	return func(t *Tool) {
 		t.InputSchema = schema
+	}
+}
+
+// WithOutputSchema sets the JSON Schema describing the structuredContent of
+// the tool's results. Like InputSchema it may be any JSON Schema 2020-12
+// document (map[string]any, json.RawMessage, or a type that marshals to one).
+func WithOutputSchema(schema any) ToolOption {
+	return func(t *Tool) {
+		t.OutputSchema = schema
 	}
 }
 

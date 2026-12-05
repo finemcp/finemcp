@@ -305,6 +305,13 @@ func (h *streamableHandler) handlePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// MCP 2026-07-28 requests carry their own protocol metadata and need no
+	// session: validate the routing headers and process them statelessly.
+	if peek, ok := peekStateless(body); ok {
+		h.handleStatelessPost(w, r, body, peek)
+		return
+	}
+
 	// Detect whether this is an initialize request (no session required).
 	isInit := h.isInitializeRequest(body)
 
@@ -411,6 +418,291 @@ func (h *streamableHandler) handlePost(w http.ResponseWriter, r *http.Request) {
 	// Write error is intentionally ignored — headers are already sent so
 	// there is no way to communicate a failure to the client.
 	_, _ = w.Write(data)
+}
+
+// Routing headers required on MCP 2026-07-28 POST requests.
+const (
+	headerMcpMethod = "Mcp-Method"
+	headerMcpName   = "Mcp-Name"
+)
+
+// statelessPeek holds the fields of a stateless request needed to validate
+// its routing headers.
+type statelessPeek struct {
+	method string
+	name   string // params.name (tools/call, prompts/get) or params.uri (resources/read)
+	hasID  bool
+	id     json.RawMessage // request id, echoed in header-mismatch errors
+	args   json.RawMessage // params.arguments (tools/call)
+}
+
+// peekStateless reports whether body is a JSON-RPC request that carries
+// io.modelcontextprotocol/protocolVersion (>= 2026-07-28) in params._meta.
+func peekStateless(body []byte) (statelessPeek, bool) {
+	var p struct {
+		Method string           `json:"method"`
+		ID     *json.RawMessage `json:"id"`
+		Params struct {
+			Name      string          `json:"name"`
+			URI       string          `json:"uri"`
+			Arguments json.RawMessage `json:"arguments"`
+			Meta      struct {
+				Version string `json:"io.modelcontextprotocol/protocolVersion"`
+			} `json:"_meta"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(body, &p); err != nil || p.Method == "" {
+		return statelessPeek{}, false
+	}
+	if !finemcp.IsStatelessVersion(p.Params.Meta.Version) {
+		return statelessPeek{}, false
+	}
+	name := p.Params.Name
+	if p.Method == "resources/read" {
+		name = p.Params.URI
+	}
+	return statelessPeek{method: p.Method, name: name, hasID: p.ID != nil, id: idOrNil(p.ID), args: p.Params.Arguments}, true
+}
+
+func idOrNil(id *json.RawMessage) json.RawMessage {
+	if id == nil {
+		return nil
+	}
+	return *id
+}
+
+// nameHeaderMethods lists the methods whose target must be echoed in Mcp-Name.
+var nameHeaderMethods = map[string]bool{
+	"tools/call":     true,
+	"prompts/get":    true,
+	"resources/read": true,
+}
+
+// checkStatelessHeaders validates Mcp-Method and Mcp-Name against the body.
+// It returns a description of the first problem, or "" when the headers match.
+func checkStatelessHeaders(r *http.Request, p statelessPeek) string {
+	if got := r.Header.Get(headerMcpMethod); got != p.method {
+		if got == "" {
+			return "missing " + headerMcpMethod + " header"
+		}
+		return headerMcpMethod + " header does not match the request method"
+	}
+	if nameHeaderMethods[p.method] {
+		got := r.Header.Get(headerMcpName)
+		if got == "" {
+			return "missing " + headerMcpName + " header"
+		}
+		if got != p.name {
+			return headerMcpName + " header does not match the request target"
+		}
+	}
+	return ""
+}
+
+// checkParamHeaders validates the Mcp-Param-* headers of a tools/call against
+// the arguments in the body (x-mcp-header). It returns "" when they agree or
+// the tool declares none.
+func (h *streamableHandler) checkParamHeaders(r *http.Request, p statelessPeek) string {
+	if p.method != "tools/call" {
+		return ""
+	}
+	decls := h.server.ToolParamHeaders(p.name)
+	if len(decls) == 0 {
+		return ""
+	}
+	var args map[string]any
+	if len(p.args) > 0 {
+		if err := json.Unmarshal(p.args, &args); err != nil {
+			return "" // malformed arguments are reported by the dispatcher
+		}
+	}
+	if err := finemcp.CheckParamHeaders(r.Header, decls, args); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// handleStatelessPost serves an MCP 2026-07-28 POST: no session, routing
+// headers validated, response returned as a single JSON body.
+func (h *streamableHandler) handleStatelessPost(w http.ResponseWriter, r *http.Request, body []byte, p statelessPeek) {
+	msg := checkStatelessHeaders(r, p)
+	if msg == "" {
+		msg = h.checkParamHeaders(r, p)
+	}
+	if msg != "" {
+		var id any
+		if p.id != nil {
+			id = p.id
+		}
+		resp := finemcp.NewErrorResponse(id, finemcp.ErrCodeHeaderMismatch, msg)
+		data, err := json.Marshal(resp)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set(headerContentType, "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write(data)
+		return
+	}
+
+	// Every stateless POST can be answered on a stream, so the server may
+	// advertise subscriptions/listen support.
+	ctx := finemcp.WithLongLivedRequests(r.Context())
+	if p.hasID && (p.method == "subscriptions/listen" || acceptsEventStream(r)) {
+		h.serveStream(w, r, body)
+		return
+	}
+
+	resp, err := h.server.HandleMessage(ctx, body)
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if resp == nil {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	writeJSONResponse(w, resp)
+}
+
+// writeJSONResponse writes a JSON-RPC response as a single JSON body. Errors
+// carry an HTTP error status: 404 for an unknown method, 500 for an internal
+// error, 400 otherwise.
+func writeJSONResponse(w http.ResponseWriter, resp *finemcp.JSONRPCResponse) {
+	data, err := json.Marshal(resp)
+	if err != nil {
+		http.Error(w, "failed to encode response", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set(headerContentType, "application/json")
+	if resp.Error != nil {
+		status := http.StatusBadRequest
+		switch resp.Error.Code {
+		case finemcp.ErrCodeMethodNotFound:
+			status = http.StatusNotFound
+		case finemcp.ErrCodeInternalError:
+			status = http.StatusInternalServerError // server fault: retryable by gateways
+		}
+		w.WriteHeader(status)
+	}
+	_, _ = w.Write(data)
+}
+
+// acceptsEventStream reports whether the client accepts a text/event-stream
+// response.
+func acceptsEventStream(r *http.Request) bool {
+	for _, v := range r.Header.Values("Accept") {
+		if strings.Contains(v, "text/event-stream") {
+			return true
+		}
+	}
+	return false
+}
+
+// serveStream serves a stateless request whose response may be a stream. The
+// stream starts lazily, on the first notification the handler sends (progress,
+// log messages, or for subscriptions/listen the acknowledgement); a request
+// that sends none is answered with a plain JSON body. Once the stream is open
+// every notification is written as an event and the final result follows as
+// the last event. For subscriptions/listen the stream stays open until the
+// client disconnects, which cancels the subscription. Errors raised before
+// the stream starts (bad params, auth, unsupported version) are returned as
+// an ordinary HTTP error response.
+func (h *streamableHandler) serveStream(w http.ResponseWriter, r *http.Request, body []byte) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming not supported", http.StatusInternalServerError)
+		return
+	}
+
+	var (
+		mu      sync.Mutex // serialises writes to w
+		started bool
+		closed  bool
+	)
+	// start writes the SSE headers once, just before the first event. Callers
+	// must hold mu.
+	start := func() {
+		if started {
+			return
+		}
+		started = true
+		hdr := w.Header()
+		hdr.Set(headerContentType, "text/event-stream")
+		hdr.Set("Cache-Control", "no-cache")
+		hdr.Set("X-Accel-Buffering", "no")
+		if r.ProtoMajor == 1 {
+			hdr.Set("Connection", "keep-alive")
+		}
+		w.WriteHeader(http.StatusOK)
+	}
+	writeEvent := func(v any) {
+		data, err := json.Marshal(v)
+		if err != nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if closed {
+			return
+		}
+		start()
+		if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", data); err != nil {
+			return
+		}
+		flusher.Flush()
+	}
+
+	ctx := finemcp.WithLongLivedRequests(r.Context())
+	ctx = finemcp.WithNotificationSender(ctx, func(n *finemcp.JSONRPCNotification) { writeEvent(n) })
+	// A request on this path also needs ReportProgress and SendLogMessage to
+	// reach the open stream; the sender above provides both.
+
+	if h.keepAlive > 0 {
+		ticker := time.NewTicker(h.keepAlive)
+		defer ticker.Stop()
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					mu.Lock()
+					if started && !closed {
+						if _, err := fmt.Fprint(w, ": keepalive\n\n"); err == nil {
+							flusher.Flush()
+						}
+					}
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+
+	resp, err := h.server.HandleMessage(ctx, body)
+
+	mu.Lock()
+	defer mu.Unlock()
+	closed = true
+	switch {
+	case err != nil:
+		if !started {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+		}
+	case resp == nil:
+		if !started {
+			w.WriteHeader(http.StatusAccepted)
+		}
+	case !started:
+		writeJSONResponse(w, resp) // failed before the stream began
+	case ctx.Err() == nil:
+		// Graceful end initiated by the server: send the final result.
+		if data, merr := json.Marshal(resp); merr == nil {
+			_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", data)
+			flusher.Flush()
+		}
+	}
 }
 
 // isInitializeRequest peeks at the JSON to detect if this is an "initialize"

@@ -39,8 +39,18 @@ import (
 
 // Errors returned by Client methods.
 var (
-	ErrNotInitialized  = errors.New("client: not initialized; call Initialize first")
-	ErrAlreadyInit     = errors.New("client: already initialized")
+	ErrNotInitialized = errors.New("client: not initialized; call Initialize first")
+	ErrAlreadyInit    = errors.New("client: already initialized")
+
+	// ErrUnsupportedProtocolVersion is returned when, after a reconnect, the
+	// server's server/discover response no longer lists the protocol version
+	// the client is using.
+	ErrUnsupportedProtocolVersion = errors.New("client: server does not support the requested protocol version")
+
+	// ErrInputRequired is returned when a server answers with a result whose
+	// resultType is not "complete" (for example "input_required"). Multi
+	// round-trip requests are not supported by this client yet.
+	ErrInputRequired   = errors.New("client: server returned an incomplete result (resultType != complete); multi round-trip requests are not supported")
 	ErrClosed          = errors.New("client: closed")
 	ErrResponseError   = errors.New("client: server returned error")
 	ErrProtocolVersion = errors.New("client: no compatible protocol version")
@@ -73,6 +83,11 @@ type Options struct {
 	// ProtocolVersion is the protocol version to request. When empty,
 	// defaults to finemcp.ProtocolVersion (latest).
 	ProtocolVersion string
+
+	// LogLevel is the minimum severity of server log notifications to request.
+	// With MCP 2026-07-28 it is sent in every request's _meta; the client's
+	// SetLogLevel changes it. Empty means no log notifications.
+	LogLevel finemcp.LogLevel
 
 	// SamplingHandler handles server-initiated sampling/createMessage requests.
 	// When nil, sampling requests are rejected with "not supported".
@@ -289,6 +304,16 @@ type Client struct {
 	streamSubs map[string]chan<- finemcp.Content
 	streamSeq  atomic.Uint64
 
+	// stateless is true once the client discovered the server via
+	// server/discover and speaks MCP 2026-07-28 (no initialize handshake).
+	// Every request then carries the per-request _meta keys.
+	stateless atomic.Bool
+	// logLevel is the per-request log level sent in stateless mode.
+	logLevel atomic.Pointer[finemcp.LogLevel]
+	// paramHeaders caches each tool's x-mcp-header declarations (stateless mode).
+	paramMu      sync.RWMutex
+	paramHeaders map[string][]finemcp.ParamHeader
+
 	// Session state (Bug 2 fix: protected by sessionMu).
 	initialized   atomic.Bool
 	sessionMu     sync.RWMutex // Protects serverInfo, serverCaps, negotiatedVer, instructions
@@ -384,6 +409,10 @@ func New(tr Transport, opts Options) (*Client, error) {
 		coalescer:     coal,
 		retrier:       ret,
 	}
+	if opts.LogLevel != "" {
+		lvl := opts.LogLevel
+		c.logLevel.Store(&lvl)
+	}
 
 	// Note: Active connection tracking moved to Initialize() to avoid
 	// metric leak if Initialize() fails (HIGH-2 security fix)
@@ -434,6 +463,27 @@ func (c *Client) Initialize(ctx context.Context) (*finemcp.InitializeResult, err
 	// Start the reconnect loop (which wraps the read loop).
 	c.readStarted.Store(true)
 	go c.reconnectLoop()
+
+	// MCP 2026-07-28: discover the server instead of running the handshake.
+	// Servers that predate it answer with method-not-found or not-initialized;
+	// the client then falls back to the initialize handshake below.
+	if finemcp.IsStatelessVersion(c.opts.ProtocolVersion) {
+		res, derr := c.initializeStateless(ctx)
+		if derr == nil {
+			if c.observability != nil {
+				c.observability.trackActiveConnection(ctx, 1)
+			}
+			c.observability.setSpanOK(ctx)
+			c.observability.recordRPCMetrics(ctx, method, time.Since(startTime), nil)
+			return res, nil
+		}
+		if !errors.Is(derr, errDiscoverUnavailable) {
+			_ = c.transport.Close()
+			c.observability.setSpanError(ctx, derr)
+			c.observability.recordRPCMetrics(ctx, method, time.Since(startTime), derr)
+			return nil, fmt.Errorf("client: discover: %w", derr)
+		}
+	}
 
 	// Send initialize request.
 	params := finemcp.InitializeParams{
@@ -521,8 +571,16 @@ func (c *Client) Ping(ctx context.Context) error {
 
 	startTime := time.Now()
 
-	var result struct{}
-	err := c.call(ctx, finemcp.MethodPing, nil, &result)
+	var err error
+	if c.stateless.Load() {
+		// ping was removed in MCP 2026-07-28; server/discover is the
+		// cheapest request that proves the server is reachable.
+		var d finemcp.DiscoverResult
+		err = c.call(ctx, finemcp.MethodServerDiscover, struct{}{}, &d)
+	} else {
+		var result struct{}
+		err = c.call(ctx, finemcp.MethodPing, nil, &result)
+	}
 
 	// Record metrics
 	duration := time.Since(startTime)
@@ -561,6 +619,10 @@ func (c *Client) ListTools(ctx context.Context, params finemcp.ListParams) (*fin
 		return nil, err
 	}
 
+	if c.stateless.Load() {
+		result.Tools = c.filterToolsParamHeaders(ctx, result.Tools, params.Cursor == "" && result.NextCursor == "")
+	}
+
 	c.observability.setSpanOK(ctx)
 	return &result, nil
 }
@@ -584,7 +646,7 @@ func (c *Client) CallTool(ctx context.Context, params finemcp.CallToolParams) (*
 	startTime := time.Now()
 
 	var result finemcp.CallToolResult
-	err := c.call(ctx, finemcp.MethodToolsCall, params, &result)
+	err := c.callToolWithHeaders(ctx, params, &result)
 
 	duration := time.Since(startTime)
 	c.observability.recordRPCMetrics(ctx, method, duration, err)
@@ -596,6 +658,30 @@ func (c *Client) CallTool(ctx context.Context, params finemcp.CallToolParams) (*
 
 	c.observability.setSpanOK(ctx)
 	return &result, nil
+}
+
+// callToolWithHeaders sends tools/call, mirroring x-mcp-header arguments into
+// Mcp-Param-* headers in stateless mode. On a HeaderMismatch error (the
+// server's tool schema changed) it refreshes tools/list and retries once.
+func (c *Client) callToolWithHeaders(ctx context.Context, params finemcp.CallToolParams, result *finemcp.CallToolResult) error {
+	if !c.stateless.Load() {
+		return c.call(ctx, finemcp.MethodToolsCall, params, result)
+	}
+	hctx, err := c.withParamHeaders(ctx, params)
+	if err != nil {
+		return err
+	}
+	err = c.call(hctx, finemcp.MethodToolsCall, params, result)
+	if !isHeaderMismatch(err) {
+		return err
+	}
+	if rerr := c.refreshToolParamHeaders(ctx); rerr != nil {
+		return err
+	}
+	if hctx, herr := c.withParamHeaders(ctx, params); herr == nil {
+		return c.call(hctx, finemcp.MethodToolsCall, params, result)
+	}
+	return err
 }
 
 // CallToolStreaming sends a tools/call request and streams content blocks as
@@ -729,7 +815,7 @@ func (c *Client) callToolStreamingInternal(ctx context.Context, params finemcp.C
 		}()
 
 		var result finemcp.CallToolResult
-		if err := c.call(ctx, finemcp.MethodToolsCall, params, &result); err != nil {
+		if err := c.callToolWithHeaders(ctx, params, &result); err != nil {
 			errCh <- err
 			return
 		}
@@ -1026,6 +1112,14 @@ func (c *Client) SetLogLevel(ctx context.Context, level finemcp.LogLevel) error 
 		return err
 	}
 
+	if c.stateless.Load() {
+		// logging/setLevel was removed in MCP 2026-07-28: the level now
+		// travels in the _meta of every request, so just remember it.
+		lvl := level
+		c.logLevel.Store(&lvl)
+		return nil
+	}
+
 	method := "logging.setLevel"
 
 	ctx, span := c.observability.startRPCSpan(ctx, method)
@@ -1312,13 +1406,9 @@ func (c *Client) callDirect(ctx context.Context, method string, params any, dest
 
 	// Inject W3C trace context into params._meta before marshaling.
 	// This is the single choke-point for all outbound JSON-RPC requests.
-	effectiveParams := params
-	if c.shouldPropagateTrace() {
-		enriched, merr := marshalWithMeta(ctx, params, true)
-		if merr != nil {
-			return fmt.Errorf("client: inject trace context: %w", merr)
-		}
-		effectiveParams = enriched
+	effectiveParams, merr := c.outboundParams(ctx, method, params)
+	if merr != nil {
+		return fmt.Errorf("client: prepare params: %w", merr)
 	}
 
 	req := struct {
@@ -1418,6 +1508,9 @@ func (c *Client) callDirect(ctx context.Context, method string, params any, dest
 				slog.Duration("elapsed", elapsed),
 			)
 		}
+		if err := checkResultType(resp.Result); err != nil {
+			return err
+		}
 		if dest != nil {
 			raw, err := json.Marshal(resp.Result)
 			if err != nil {
@@ -1464,13 +1557,9 @@ func (c *Client) executeRequest(ctx context.Context, method string, params any) 
 	}()
 
 	// 2. Build JSON-RPC request
-	effectiveParams := params
-	if c.shouldPropagateTrace() {
-		enriched, merr := marshalWithMeta(ctx, params, true)
-		if merr != nil {
-			return nil, fmt.Errorf("client: inject trace context: %w", merr)
-		}
-		effectiveParams = enriched
+	effectiveParams, merr := c.outboundParams(ctx, method, params)
+	if merr != nil {
+		return nil, fmt.Errorf("client: prepare params: %w", merr)
 	}
 
 	req := struct {
@@ -1574,6 +1663,10 @@ func (c *Client) executeRequest(ctx context.Context, method string, params any) 
 			)
 		}
 
+		if err := checkResultType(resp.Result); err != nil {
+			return nil, err
+		}
+
 		// 5. Marshal result to JSON for coalescing cache
 		raw, err := json.Marshal(resp.Result)
 		if err != nil {
@@ -1597,6 +1690,14 @@ func (c *Client) executeRequest(ctx context.Context, method string, params any) 
 }
 
 func (c *Client) notify(ctx context.Context, method string, params any) error {
+	if c.stateless.Load() {
+		// MCP 2026-07-28: every message carries its own protocol metadata.
+		p, err := c.outboundParams(ctx, method, params)
+		if err != nil {
+			return fmt.Errorf("client: prepare notification: %w", err)
+		}
+		params = p
+	}
 	msg := struct {
 		JSONRPC string `json:"jsonrpc"`
 		Method  string `json:"method"`
@@ -1692,6 +1793,9 @@ func (c *Client) reconnectTransport(ctx context.Context) error {
 // reinitializeSession performs the full MCP initialize handshake after reconnection.
 // This function must handle receiving the response directly since readLoopCore is not running.
 func (c *Client) reinitializeSession(ctx context.Context, savedState *sessionState) error {
+	if c.stateless.Load() {
+		return c.rediscoverSession(ctx)
+	}
 	// Send initialize request
 	params := finemcp.InitializeParams{
 		ProtocolVersion: c.opts.ProtocolVersion,

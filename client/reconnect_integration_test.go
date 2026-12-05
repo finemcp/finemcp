@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -692,9 +693,7 @@ func TestReconnect_StatePreservation(t *testing.T) {
 			serverInfoBefore.Version, serverInfoAfter.Version)
 	}
 
-	// Note: We're comparing struct values directly. For more complex capabilities,
-	// you might want to use reflect.DeepEqual or specific field comparisons
-	if serverCapsAfter != serverCapsBefore {
+	if !reflect.DeepEqual(serverCapsAfter, serverCapsBefore) {
 		t.Errorf("ServerCapabilities changed after reconnection")
 	}
 

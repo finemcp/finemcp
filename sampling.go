@@ -201,13 +201,18 @@ const maxSamplingMessages = 1000
 // Like other user-facing methods, CreateMessage is not wrapped with panic
 // recovery by default. For production deployments, use a recovery middleware.
 func (s *Server) CreateMessage(ctx context.Context, params CreateMessageParams) (*CreateMessageResult, error) {
-	if !s.initialized.Load() {
-		return nil, errNotInitializedYet
+	var hasSampling bool
+	if rm := RequestMetaFromCtx(ctx); rm != nil && isStatelessVersion(rm.ProtocolVersion) {
+		// MCP 2026-07-28: capabilities travel with the request.
+		hasSampling = rm.ClientCapabilities.Sampling != nil
+	} else {
+		if !s.initialized.Load() {
+			return nil, errNotInitializedYet
+		}
+		s.mu.RLock()
+		hasSampling = s.clientCaps.Sampling != nil
+		s.mu.RUnlock()
 	}
-
-	s.mu.RLock()
-	hasSampling := s.clientCaps.Sampling != nil
-	s.mu.RUnlock()
 
 	if !hasSampling {
 		return nil, errSamplingNotSupported
