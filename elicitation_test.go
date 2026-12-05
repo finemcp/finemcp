@@ -195,9 +195,13 @@ func TestElicitationParams_Validate(t *testing.T) {
 		"no schema":      {ElicitationParams{Message: "m"}, true},
 		"no properties":  {noProps, true},
 		"schema not obj": {notObject, true},
-		"url ok":         {ElicitationParams{Mode: ElicitModeURL, Message: "m", URL: "https://example.com/auth"}, false},
-		"url missing":    {ElicitationParams{Mode: ElicitModeURL, Message: "m"}, true},
-		"unknown mode":   {ElicitationParams{Mode: "x", Message: "m"}, true},
+		"typed props": {ElicitationParams{Message: "m", RequestedSchema: map[string]any{
+			"type":       "object",
+			"properties": map[string]map[string]string{"a": {"type": "string"}},
+		}}, false},
+		"url ok":       {ElicitationParams{Mode: ElicitModeURL, Message: "m", URL: "https://example.com/auth"}, false},
+		"url missing":  {ElicitationParams{Mode: ElicitModeURL, Message: "m"}, true},
+		"unknown mode": {ElicitationParams{Mode: "x", Message: "m"}, true},
 	} {
 		if err := tc.p.validate(); (err != nil) != tc.wantErr {
 			t.Errorf("%s: err = %v, wantErr %v", name, err, tc.wantErr)
@@ -217,5 +221,26 @@ func TestElicitation_WireShape(t *testing.T) {
 	var r ElicitationResult
 	if err := json.Unmarshal([]byte(`{"action":"accept","content":{"name":"x"}}`), &r); err != nil || !r.Accepted() || r.Content["name"] != "x" {
 		t.Fatalf("decode: %+v, %v", r, err)
+	}
+}
+
+func TestElicitationCapability_SupportsMode(t *testing.T) {
+	yes := &struct{}{}
+	for name, tc := range map[string]struct {
+		c         *ElicitationCapability
+		form, url bool
+	}{
+		"nil":       {nil, false, false},
+		"empty":     {&ElicitationCapability{}, true, false},
+		"form only": {&ElicitationCapability{Form: yes}, true, false},
+		"url only":  {&ElicitationCapability{URL: yes}, false, true},
+		"both":      {&ElicitationCapability{Form: yes, URL: yes}, true, true},
+	} {
+		if got := tc.c.supportsMode(""); got != tc.form {
+			t.Errorf("%s: form = %v, want %v", name, got, tc.form)
+		}
+		if got := tc.c.supportsMode(ElicitModeURL); got != tc.url {
+			t.Errorf("%s: url = %v, want %v", name, got, tc.url)
+		}
 	}
 }
