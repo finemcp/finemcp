@@ -262,3 +262,29 @@ func TestStreamable_DiscoverAdvertisesListenCapabilities(t *testing.T) {
 		t.Errorf("discover over Streamable HTTP must advertise tools.listChanged: %s", out)
 	}
 }
+
+// Streamable HTTP mints a session per initialize, so one server must accept
+// several handshake clients (not just the first).
+func TestStreamable_MultipleHandshakeClients(t *testing.T) {
+	s := finemcp.NewServer("test", "1.0")
+	ts := httptest.NewServer(transport.StreamableHandler(s))
+	t.Cleanup(ts.Close)
+
+	seen := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		resp := postStreamable(t, ts.URL, "", initBody())
+		sid := resp.Header.Get("Mcp-Session-Id")
+		var rpc finemcp.JSONRPCResponse
+		if err := json.NewDecoder(resp.Body).Decode(&rpc); err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if rpc.Error != nil {
+			t.Fatalf("initialize #%d failed: %v", i, rpc.Error.Message)
+		}
+		if sid == "" || seen[sid] {
+			t.Fatalf("initialize #%d: want a fresh session ID, got %q", i, sid)
+		}
+		seen[sid] = true
+	}
+}

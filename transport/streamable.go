@@ -422,18 +422,20 @@ func (h *streamableHandler) handlePost(w http.ResponseWriter, r *http.Request) {
 
 // Routing headers required on MCP 2026-07-28 POST requests.
 const (
-	headerMcpMethod = "Mcp-Method"
-	headerMcpName   = "Mcp-Name"
+	headerProtocolVersion = "Mcp-Protocol-Version"
+	headerMcpMethod       = "Mcp-Method"
+	headerMcpName         = "Mcp-Name"
 )
 
 // statelessPeek holds the fields of a stateless request needed to validate
 // its routing headers.
 type statelessPeek struct {
-	method string
-	name   string // params.name (tools/call, prompts/get) or params.uri (resources/read)
-	hasID  bool
-	id     json.RawMessage // request id, echoed in header-mismatch errors
-	args   json.RawMessage // params.arguments (tools/call)
+	method  string
+	name    string // params.name (tools/call, prompts/get) or params.uri (resources/read)
+	hasID   bool
+	version string          // io.modelcontextprotocol/protocolVersion from _meta
+	id      json.RawMessage // request id, echoed in header-mismatch errors
+	args    json.RawMessage // params.arguments (tools/call)
 }
 
 // peekStateless reports whether body is a JSON-RPC request that carries
@@ -461,7 +463,7 @@ func peekStateless(body []byte) (statelessPeek, bool) {
 	if p.Method == "resources/read" {
 		name = p.Params.URI
 	}
-	return statelessPeek{method: p.Method, name: name, hasID: p.ID != nil, id: idOrNil(p.ID), args: p.Params.Arguments}, true
+	return statelessPeek{method: p.Method, name: name, version: p.Params.Meta.Version, hasID: p.ID != nil, id: idOrNil(p.ID), args: p.Params.Arguments}, true
 }
 
 func idOrNil(id *json.RawMessage) json.RawMessage {
@@ -481,6 +483,11 @@ var nameHeaderMethods = map[string]bool{
 // checkStatelessHeaders validates Mcp-Method and Mcp-Name against the body.
 // It returns a description of the first problem, or "" when the headers match.
 func checkStatelessHeaders(r *http.Request, p statelessPeek) string {
+	// The protocol version header is cross-checked against the body's _meta.
+	// It is optional here: the body is authoritative, and other SDKs send both.
+	if got := r.Header.Get(headerProtocolVersion); got != "" && got != p.version {
+		return headerProtocolVersion + " header does not match the request protocolVersion"
+	}
 	if got := r.Header.Get(headerMcpMethod); got != p.method {
 		if got == "" {
 			return "missing " + headerMcpMethod + " header"
