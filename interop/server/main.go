@@ -114,6 +114,20 @@ func main() {
 			return []byte(got.Model), nil
 		})
 
+	// touch registers a new tool, which raises tools/list_changed for clients
+	// holding a subscriptions/listen stream.
+	var touched int
+	register("touch", map[string]any{"type": "object"},
+		func(context.Context, []byte) ([]byte, error) {
+			touched++
+			t, err := finemcp.NewTool(fmt.Sprintf("extra-%d", touched),
+				func(context.Context, []byte) ([]byte, error) { return nil, nil })
+			if err != nil {
+				return nil, err
+			}
+			return []byte("touched"), s.RegisterTool(t)
+		})
+
 	// version reports the protocol version the request arrived under, so a
 	// client that silently fell back to the handshake is caught.
 	register("version", map[string]any{"type": "object"},
