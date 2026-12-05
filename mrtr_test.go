@@ -114,6 +114,11 @@ func TestMRTR_RequiresClientCapability(t *testing.T) {
 	if resp.Error == nil || resp.Error.Code != ErrCodeMissingRequiredClientCapability {
 		t.Fatalf("want -32021, got %+v / %+v", resp.Error, resp.Result)
 	}
+	// The schema requires data.requiredCapabilities so the client knows what to declare.
+	b, _ := json.Marshal(resp.Error.Data)
+	if !strings.Contains(string(b), `"requiredCapabilities":{"elicitation":{}}`) {
+		t.Errorf("error data = %s", b)
+	}
 }
 
 func TestMRTR_RequestStateIsProtected(t *testing.T) {

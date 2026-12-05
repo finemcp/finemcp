@@ -387,3 +387,89 @@ func TestStreamable_TasksExtensionOverHTTP(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 }
+
+// A client opens subscriptions/listen over HTTP and receives list-changed
+// notifications on it; Close ends the stream.
+func TestStreamable_ClientListen(t *testing.T) {
+	s := finemcp.NewServer("test", "1.0", finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+	ts := httptest.NewServer(transport.StreamableHandler(s))
+	t.Cleanup(ts.Close)
+
+	changed := make(chan struct{}, 4)
+	promptsChanged := make(chan struct{}, 4)
+	c, err := client.New(streamable.New(streamable.Config{URL: ts.URL}), client.Options{
+		ProtocolVersion:      statelessVersion,
+		OnToolsListChanged:   func() { changed <- struct{}{} },
+		OnPromptsListChanged: func() { promptsChanged <- struct{}{} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	sub, err := c.Listen(context.Background(), finemcp.SubscriptionFilter{ToolsListChanged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sub.Agreed.ToolsListChanged || sub.Agreed.PromptsListChanged {
+		t.Errorf("agreed = %+v", sub.Agreed)
+	}
+
+	tool, _ := finemcp.NewTool("late", func(context.Context, []byte) ([]byte, error) { return nil, nil })
+	if err := s.RegisterTool(tool); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no tools/list_changed on the stream")
+	}
+
+	// Prompts were not requested, so none are delivered.
+	p, _ := finemcp.NewPrompt("p", func(context.Context, map[string]string) ([]finemcp.PromptMessage, error) { return nil, nil })
+	_ = s.RegisterPrompt(p)
+	select {
+	case <-promptsChanged:
+		t.Error("prompts/list_changed delivered without being requested")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	if err := sub.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-sub.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("Done not closed after Close")
+	}
+	if sub.Err() != nil {
+		t.Errorf("Err after Close = %v", sub.Err())
+	}
+
+	// The client keeps working, and can listen again.
+	if _, err := c.ListTools(context.Background(), finemcp.ListParams{}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := c.Listen(context.Background(), finemcp.SubscriptionFilter{PromptsListChanged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = again.Close()
+}
+
+func TestClient_ListenNeedsStatelessVersion(t *testing.T) {
+	s := finemcp.NewServer("test", "1.0")
+	ts := httptest.NewServer(transport.StreamableHandler(s))
+	t.Cleanup(ts.Close)
+	c, _ := client.New(streamable.New(streamable.Config{URL: ts.URL}), client.Options{})
+	t.Cleanup(func() { _ = c.Close() })
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Listen(context.Background(), finemcp.SubscriptionFilter{ToolsListChanged: true}); err == nil {
+		t.Error("Listen over the handshake protocol must fail")
+	}
+}

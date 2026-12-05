@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/finemcp/finemcp"
@@ -57,8 +58,20 @@ func (t *StdioTransport) Run(ctx context.Context) error {
 		_ = t.writeNotification(n)
 	}
 
+	// Before MCP 2026-07-28 the server broadcasts list-changed and
+	// resource-updated notifications to every connection. From 2026-07-28 they
+	// are sent only on a subscriptions/listen stream the client opened, so a
+	// connection that has made a stateless request stops receiving broadcasts.
+	var stateless atomic.Bool
+	broadcast := func(n *finemcp.JSONRPCNotification) {
+		if stateless.Load() && finemcp.IsBroadcastNotification(n.Method) {
+			return
+		}
+		sender(n)
+	}
+
 	// Register this connection for broadcast/subscription notifications.
-	if err := t.server.AddSender(clientID, sender); err != nil {
+	if err := t.server.AddSender(clientID, broadcast); err != nil {
 		return fmt.Errorf("register stdio sender: %w", err)
 	}
 
@@ -79,6 +92,12 @@ func (t *StdioTransport) Run(ctx context.Context) error {
 		t.server.UnsubscribeAll(clientID)
 		t.server.RemoveSessionTools(clientID)
 	}()
+
+	// subscriptions/listen holds its request open, so each one runs in its own
+	// goroutine; everything else stays sequential. On exit the streams are
+	// closed gracefully and the goroutines awaited.
+	listens := newStdioListens(t)
+	defer listens.closeAll()
 
 	for scanner.Scan() {
 		select {
@@ -104,6 +123,13 @@ func (t *StdioTransport) Run(ctx context.Context) error {
 		msgCtx := finemcp.WithNotificationSender(ctx, sender)
 		msgCtx = finemcp.WithSubscriberID(msgCtx, clientID)
 		msgCtx = finemcp.WithRequestSender(msgCtx, pr.Send)
+
+		if !stateless.Load() && finemcp.IsStatelessRequest(line) {
+			stateless.Store(true)
+		}
+		if listens.handle(msgCtx, line) {
+			continue
+		}
 
 		resp, err := t.server.HandleMessage(msgCtx, line)
 		if err != nil {
@@ -198,4 +224,94 @@ func ServeWithIO(ctx context.Context, s *finemcp.Server, reader io.Reader, write
 	_ = s.Shutdown(drainCtx)
 
 	return err
+}
+
+// stdioListens runs subscriptions/listen requests concurrently on one stdio
+// connection and ends them on notifications/cancelled or shutdown.
+type stdioListens struct {
+	t  *StdioTransport
+	mu sync.Mutex
+	by map[string]*stdioListen // keyed by the raw request id
+	wg sync.WaitGroup
+}
+
+type stdioListen struct {
+	cancel context.CancelFunc
+	// byClient is set when the client cancelled the stream; a client-cancelled
+	// stream gets no result, a stream closed by the server does.
+	byClient bool
+}
+
+func newStdioListens(t *StdioTransport) *stdioListens {
+	return &stdioListens{t: t, by: map[string]*stdioListen{}}
+}
+
+// handle reports whether line was a listen request or a cancellation of one,
+// and started or ended it. Other messages are left to the caller.
+func (l *stdioListens) handle(ctx context.Context, line []byte) bool {
+	var m struct {
+		Method string          `json:"method"`
+		ID     json.RawMessage `json:"id"`
+		Params struct {
+			RequestID json.RawMessage `json:"requestId"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(line, &m) != nil {
+		return false
+	}
+	switch m.Method {
+	case "notifications/cancelled":
+		l.mu.Lock()
+		if s := l.by[string(m.Params.RequestID)]; s != nil {
+			s.byClient = true
+			s.cancel()
+		}
+		l.mu.Unlock()
+		return false // the server still sees it
+	case finemcp.MethodSubscriptionsListen:
+		if len(m.ID) == 0 || !finemcp.IsStatelessRequest(line) {
+			return false // the dispatcher rejects it
+		}
+	default:
+		return false
+	}
+
+	key := string(m.ID)
+	lctx, cancel := context.WithCancel(finemcp.WithLongLivedRequests(ctx))
+	entry := &stdioListen{cancel: cancel}
+	l.mu.Lock()
+	if _, dup := l.by[key]; dup {
+		l.mu.Unlock()
+		cancel()
+		return false // duplicate id: the dispatcher answers
+	}
+	l.by[key] = entry
+	l.mu.Unlock()
+
+	data := append([]byte(nil), line...) // the scanner reuses its buffer
+	l.wg.Add(1)
+	go func() {
+		defer l.wg.Done()
+		defer cancel()
+		resp, err := l.t.server.HandleMessage(lctx, data)
+		l.mu.Lock()
+		delete(l.by, key)
+		byClient := entry.byClient
+		l.mu.Unlock()
+		if err != nil || resp == nil || byClient {
+			return
+		}
+		_ = l.t.writeResponse(resp)
+	}()
+	return true
+}
+
+// closeAll ends every open stream gracefully and waits for it.
+func (l *stdioListens) closeAll() {
+	l.mu.Lock()
+	for _, s := range l.by {
+		s.cancel()
+	}
+	l.mu.Unlock()
+	l.wg.Wait()
 }
