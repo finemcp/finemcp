@@ -110,7 +110,8 @@ type CreateMessageParams struct {
 	SystemPrompt string `json:"systemPrompt,omitempty"`
 
 	// IncludeContext controls how much MCP context the client should
-	// include. Valid values: "none", "thisServer", "allServers".
+	// include. Valid values: "none", "thisServer", "allServers". The last two
+	// are deprecated by MCP 2026-07-28 (SEP-2596); prefer "none".
 	IncludeContext string `json:"includeContext,omitempty"`
 
 	// Temperature controls randomness (0–1). Optional.
@@ -161,24 +162,6 @@ var (
 
 // ── Server method ───────────────────────────────────────────────────
 
-// CreateMessage sends a sampling/createMessage request to the client and
-// blocks until the client responds with an LLM-generated message.
-//
-// This is a server-initiated request: the server asks the client to perform
-// LLM inference on its behalf. The client must have declared sampling support
-// in its capabilities during initialization.
-//
-// The context controls the deadline for the entire round-trip. Tool handlers
-// call this method when they need the LLM to make a decision mid-execution.
-//
-// Prerequisites:
-//   - The server must be initialized (initialize handshake completed).
-//   - The client must have declared sampling capability (ClientCaps.Sampling != nil).
-//   - The transport must provide a RequestSender via context.
-//
-// Like other user-facing methods, CreateMessage is not wrapped with panic
-// recovery by default. For production deployments, use a recovery middleware.
-
 // maxSamplingMessages is the maximum number of messages allowed in a
 // single CreateMessageParams request to prevent memory exhaustion.
 const maxSamplingMessages = 1000
@@ -200,6 +183,11 @@ const maxSamplingMessages = 1000
 //
 // Like other user-facing methods, CreateMessage is not wrapped with panic
 // recovery by default. For production deployments, use a recovery middleware.
+//
+// Deprecation: sampling is deprecated by MCP 2026-07-28 (SEP-2577). Over that
+// version a handler should return [NeedInput] with [SampleInput] instead; the
+// request is then answered through a multi round-trip retry. This method
+// remains for earlier protocol versions.
 func (s *Server) CreateMessage(ctx context.Context, params CreateMessageParams) (*CreateMessageResult, error) {
 	var hasSampling bool
 	if rm := RequestMetaFromCtx(ctx); rm != nil && isStatelessVersion(rm.ProtocolVersion) {

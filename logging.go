@@ -97,6 +97,10 @@ func (s *Server) SendLogMessage(ctx context.Context, level LogLevel, logger stri
 }
 
 // SetLogHandler registers a handler for logging/setLevel requests.
+//
+// Deprecation: MCP 2026-07-28 deprecates the logging feature (SEP-2577) and
+// removes logging/setLevel; the level travels per request instead. This hook
+// serves earlier protocol versions.
 // The handler is called when clients send logging/setLevel requests.
 func (s *Server) SetLogHandler(handler LogHandler) {
 	s.mu.Lock()
