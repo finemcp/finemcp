@@ -47,6 +47,9 @@ type InputRequest struct {
 
 // ElicitInput asks the user for input (elicitation/create).
 func ElicitInput(p ElicitationParams) InputRequest {
+	if p.Mode == "" {
+		p.Mode = ElicitModeForm // other SDKs expect the mode on the wire
+	}
 	return newInputRequest(methodElicitationCreate, p)
 }
 

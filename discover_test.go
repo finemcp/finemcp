@@ -69,11 +69,16 @@ func TestServerDiscover_TTLOption(t *testing.T) {
 	}
 }
 
-func TestServerDiscover_MatchesInitializeCapabilities(t *testing.T) {
+// Tasks are a core capability up to 2025-11-25 and an extension from
+// 2026-07-28, so discover advertises the extension only.
+func TestServerDiscover_AdvertisesTasksAsExtension(t *testing.T) {
 	s := NewServer("t", "1", WithTaskStore(NewTaskStore()))
 	res, _ := discover(t, s)
-	if res.Capabilities.Tasks == nil {
-		t.Error("expected tasks capability to be advertised")
+	if res.Capabilities.Tasks != nil {
+		t.Error("discover must not advertise the 2025-11-25 tasks capability")
+	}
+	if _, ok := res.Capabilities.Extensions[ExtensionTasks]; !ok {
+		t.Errorf("extensions = %v, want %s", res.Capabilities.Extensions, ExtensionTasks)
 	}
 }
 
