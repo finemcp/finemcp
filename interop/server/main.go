@@ -76,7 +76,7 @@ func main() {
 			if len(body) > 300 {
 				body = body[:300]
 			}
-			log.Printf("%s %s Mcp-Method=%q Session=%q body=%q", r.Method, r.URL.Path,
+			log.Printf("%q %q Mcp-Method=%q Session=%q body=%q", r.Method, r.URL.Path,
 				r.Header.Get("Mcp-Method"), r.Header.Get("Mcp-Session-Id"), body)
 			inner.ServeHTTP(w, r)
 		})
