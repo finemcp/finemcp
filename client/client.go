@@ -48,9 +48,9 @@ var (
 	ErrUnsupportedProtocolVersion = errors.New("client: server does not support the requested protocol version")
 
 	// ErrInputRequired is returned when a server answers with a result whose
-	// resultType is not "complete" (for example "input_required"). Multi
-	// round-trip requests are not supported by this client yet.
-	ErrInputRequired   = errors.New("client: server returned an incomplete result (resultType != complete); multi round-trip requests are not supported")
+	// resultType is not "complete" and the client cannot finish the call: it
+	// has no handler for an input request, or the server keeps asking.
+	ErrInputRequired   = errors.New("client: server returned an incomplete result (resultType != complete)")
 	ErrClosed          = errors.New("client: closed")
 	ErrResponseError   = errors.New("client: server returned error")
 	ErrProtocolVersion = errors.New("client: no compatible protocol version")
@@ -96,6 +96,13 @@ type Options struct {
 	// ElicitationHandler handles server-initiated elicitation/create requests.
 	// When nil, elicitation requests are rejected with "not supported".
 	ElicitationHandler func(ctx context.Context, params finemcp.ElicitationParams) (*finemcp.ElicitationResult, error)
+
+	// RootsHandler answers roots/list input requests from the server.
+	RootsHandler func(ctx context.Context) (*finemcp.ListRootsResult, error)
+
+	// MaxInputRounds bounds how many times one call is retried with input
+	// responses (multi round-trip requests). Default 8.
+	MaxInputRounds int
 
 	// OnProgress is called when the server sends a notifications/progress notification.
 	OnProgress func(finemcp.ProgressParams)
@@ -364,6 +371,12 @@ func New(tr Transport, opts Options) (*Client, error) {
 	}
 	if opts.ElicitationHandler != nil && opts.Capabilities.Elicitation == nil {
 		opts.Capabilities.Elicitation = &finemcp.ElicitationCapability{}
+	}
+	if opts.RootsHandler != nil && opts.Capabilities.Roots == nil {
+		opts.Capabilities.Roots = &finemcp.RootsCapability{}
+	}
+	if opts.MaxInputRounds <= 0 {
+		opts.MaxInputRounds = 8
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -646,7 +659,12 @@ func (c *Client) CallTool(ctx context.Context, params finemcp.CallToolParams) (*
 	startTime := time.Now()
 
 	var result finemcp.CallToolResult
-	err := c.callToolWithHeaders(ctx, params, &result)
+	err := c.retryWithInput(ctx, func(responses map[string]json.RawMessage, state string) error {
+		p := params
+		p.InputResponses, p.RequestState = responses, state
+		result = finemcp.CallToolResult{}
+		return c.callToolWithHeaders(ctx, p, &result)
+	})
 
 	duration := time.Since(startTime)
 	c.observability.recordRPCMetrics(ctx, method, duration, err)
@@ -888,7 +906,12 @@ func (c *Client) ReadResource(ctx context.Context, params finemcp.ReadResourcePa
 	startTime := time.Now()
 
 	var result finemcp.ReadResourceResult
-	err := c.call(ctx, finemcp.MethodResourcesRead, params, &result)
+	err := c.retryWithInput(ctx, func(responses map[string]json.RawMessage, state string) error {
+		p := params
+		p.InputResponses, p.RequestState = responses, state
+		result = finemcp.ReadResourceResult{}
+		return c.call(ctx, finemcp.MethodResourcesRead, p, &result)
+	})
 
 	duration := time.Since(startTime)
 	c.observability.recordRPCMetrics(ctx, method, duration, err)
@@ -1036,7 +1059,12 @@ func (c *Client) GetPrompt(ctx context.Context, params finemcp.GetPromptParams) 
 	startTime := time.Now()
 
 	var result finemcp.GetPromptResult
-	err := c.call(ctx, finemcp.MethodPromptsGet, params, &result)
+	err := c.retryWithInput(ctx, func(responses map[string]json.RawMessage, state string) error {
+		p := params
+		p.InputResponses, p.RequestState = responses, state
+		result = finemcp.GetPromptResult{}
+		return c.call(ctx, finemcp.MethodPromptsGet, p, &result)
+	})
 
 	duration := time.Since(startTime)
 	c.observability.recordRPCMetrics(ctx, method, duration, err)

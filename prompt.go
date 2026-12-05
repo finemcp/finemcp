@@ -142,6 +142,10 @@ type GetPromptParams struct {
 	Name      string            `json:"name"`
 	Arguments map[string]string `json:"arguments,omitempty"`
 	Meta      map[string]any    `json:"_meta,omitempty"`
+
+	// InputResponses and RequestState carry the retry of an input_required result.
+	InputResponses map[string]json.RawMessage `json:"inputResponses,omitempty"`
+	RequestState   string                     `json:"requestState,omitempty"`
 }
 
 // GetPromptResult is the server's response to a "prompts/get" request.
