@@ -2,6 +2,7 @@ package finemcp
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +58,7 @@ type Server struct {
 	version string // implementation version
 
 	initialized       atomic.Bool // true after successful initialize handshake
+	stateKey          []byte      // AES-256 key sealing requestState (MRTR)
 	initSessions      sync.Map    // session ID -> struct{}: sessions that already ran initialize
 	enableSubs        bool        // true if resource subscriptions are enabled
 	cacheTTLMs        int64       // ttlMs advertised on cacheable results (0 = no caching)
@@ -531,6 +533,13 @@ func NewServer(name, version string, opts ...ServerOption) *Server {
 		notificationHandlers: make(map[string][]NotificationHandlerFunc),
 	}
 
+	// requestState needs a key even when the caller sets none; a random one
+	// is valid for this process only.
+	s.stateKey = make([]byte, 32)
+	if _, err := rand.Read(s.stateKey); err != nil {
+		panic("finemcp: cannot generate request state key: " + err.Error())
+	}
+
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -750,6 +759,10 @@ func (s *Server) CallTool(ctx context.Context, name string, input []byte) (*Call
 
 	output, err := handler(ctx, input)
 	if err != nil {
+		var ire *InputRequiredError
+		if errors.As(err, &ire) {
+			return nil, err // not a tool failure: the caller must ask the client
+		}
 		return NewErrorResult(err.Error()), nil
 	}
 
