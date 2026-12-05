@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/finemcp/finemcp"
@@ -203,7 +204,18 @@ func (h *websocketHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = session.writeMessage(websocket.TextMessage, data)
 	}
 
-	if err := h.server.AddSender(sessionID, sender); err != nil {
+	// From MCP 2026-07-28 list-changed notifications are sent only on a
+	// subscriptions/listen stream, so a connection that has made a stateless
+	// request stops receiving the broadcasts.
+	var stateless atomic.Bool
+	broadcast := func(n *finemcp.JSONRPCNotification) {
+		if stateless.Load() && finemcp.IsBroadcastNotification(n.Method) {
+			return
+		}
+		sender(n)
+	}
+
+	if err := h.server.AddSender(sessionID, broadcast); err != nil {
 		// Cannot use http.Error here — the HTTP response has already been
 		// upgraded to a WebSocket connection (status 101).
 		session.close()
@@ -264,6 +276,9 @@ func (h *websocketHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 
+			if !stateless.Load() && finemcp.IsStatelessRequest(r.msg) {
+				stateless.Store(true)
+			}
 			msgCtx := finemcp.WithNotificationSender(ctx, sender)
 			msgCtx = finemcp.WithSubscriberID(msgCtx, sessionID)
 			msgCtx = finemcp.WithRequestSender(msgCtx, pr.Send)

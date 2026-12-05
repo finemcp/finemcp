@@ -19,8 +19,12 @@ const v2026 = "2026-07-28"
 // inprocTransport connects a client to a real finemcp.Server in-process.
 // hook may answer a request itself; return handled=false to fall through.
 type inprocTransport struct {
-	srv  *finemcp.Server
-	hook func(method string) (result any, rpcErr *finemcp.JSONRPCError, handled bool)
+	srv *finemcp.Server
+	// dropListen swallows subscriptions/listen requests (a server that never
+	// acknowledges); failListen answers them with an error.
+	dropListen bool
+	failListen bool
+	hook       func(method string) (result any, rpcErr *finemcp.JSONRPCError, handled bool)
 
 	mu   sync.Mutex
 	sent []json.RawMessage
@@ -53,6 +57,32 @@ func (tr *inprocTransport) Send(ctx context.Context, data []byte) error {
 	var req finemcp.JSONRPCRequest
 	if err := json.Unmarshal(data, &req); err != nil {
 		return err
+	}
+	if req.Method == finemcp.MethodSubscriptionsListen && !req.IsNotification() && tr.dropListen {
+		return nil
+	}
+	if req.Method == finemcp.MethodSubscriptionsListen && !req.IsNotification() && tr.failListen {
+		b, _ := json.Marshal(finemcp.NewErrorResponse(req.ID, finemcp.ErrCodeInvalidRequest, "no streaming here"))
+		tr.in <- b
+		return nil
+	}
+	if req.Method == finemcp.MethodSubscriptionsListen && !req.IsNotification() {
+		// A listen request holds its response open; run it beside the client.
+		lctx := finemcp.WithLongLivedRequests(finemcp.WithNotificationSender(ctx, func(n *finemcp.JSONRPCNotification) {
+			if b, err := json.Marshal(n); err == nil {
+				tr.in <- b
+			}
+		}))
+		go func() {
+			resp, err := tr.srv.HandleMessage(lctx, data)
+			if err != nil || resp == nil || lctx.Err() != nil {
+				return // cancelled by the client: no result is delivered
+			}
+			if b, err := json.Marshal(resp); err == nil {
+				tr.in <- b
+			}
+		}()
+		return nil
 	}
 	var resp *finemcp.JSONRPCResponse
 	if tr.hook != nil && !req.IsNotification() {
