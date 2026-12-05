@@ -1,12 +1,14 @@
 package transport_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/finemcp/finemcp"
@@ -260,5 +262,73 @@ func TestStreamable_DiscoverAdvertisesListenCapabilities(t *testing.T) {
 	}
 	if !env.Result.Capabilities.Tools.ListChanged {
 		t.Errorf("discover over Streamable HTTP must advertise tools.listChanged: %s", out)
+	}
+}
+
+// Streamable HTTP mints a session per initialize, so one server must accept
+// several handshake clients (not just the first).
+func TestStreamable_MultipleHandshakeClients(t *testing.T) {
+	s := finemcp.NewServer("test", "1.0")
+	ts := httptest.NewServer(transport.StreamableHandler(s))
+	t.Cleanup(ts.Close)
+
+	seen := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		resp := postStreamable(t, ts.URL, "", initBody())
+		sid := resp.Header.Get("Mcp-Session-Id")
+		var rpc finemcp.JSONRPCResponse
+		if err := json.NewDecoder(resp.Body).Decode(&rpc); err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if rpc.Error != nil {
+			t.Fatalf("initialize #%d failed: %v", i, rpc.Error.Message)
+		}
+		if sid == "" || seen[sid] {
+			t.Fatalf("initialize #%d: want a fresh session ID, got %q", i, sid)
+		}
+		seen[sid] = true
+	}
+}
+
+// After a handshake the client must send the negotiated version on every
+// request (MCP 2025-06-18+), and servers of other SDKs route on it.
+func TestStreamable_HandshakeClientSendsProtocolVersionHeader(t *testing.T) {
+	s := finemcp.NewServer("test", "1.0")
+	var mu sync.Mutex
+	seen := map[string]string{}
+	h := transport.StreamableHandler(s)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			var m struct{ Method string }
+			_ = json.Unmarshal(body, &m)
+			mu.Lock()
+			seen[m.Method] = r.Header.Get("Mcp-Protocol-Version")
+			mu.Unlock()
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	c, err := client.New(streamable.New(streamable.Config{URL: ts.URL}), client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ListTools(context.Background(), finemcp.ListParams{}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if seen["initialize"] != "" {
+		t.Errorf("initialize must not carry the header, got %q", seen["initialize"])
+	}
+	if seen["tools/list"] != finemcp.ProtocolVersion {
+		t.Errorf("tools/list sent %q, want %q", seen["tools/list"], finemcp.ProtocolVersion)
 	}
 }

@@ -57,6 +57,7 @@ type Server struct {
 	version string // implementation version
 
 	initialized       atomic.Bool // true after successful initialize handshake
+	initSessions      sync.Map    // session ID -> struct{}: sessions that already ran initialize
 	enableSubs        bool        // true if resource subscriptions are enabled
 	cacheTTLMs        int64       // ttlMs advertised on cacheable results (0 = no caching)
 	supportedVersions []string    // protocol versions accepted during negotiation (latest first); set at construction, never modified afterward — safe to read without lock
@@ -1176,6 +1177,7 @@ func (s *Server) RemoveSender(id string) {
 	if id == "" {
 		return
 	}
+	s.initSessions.Delete(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.senders, id)

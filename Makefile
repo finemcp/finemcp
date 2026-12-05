@@ -306,3 +306,8 @@ help:
 	@echo ''
 
 .DEFAULT_GOAL := help
+# Interop: official TypeScript and Python SDK clients against finemcp, and the
+# finemcp client against the Python SDK server (needs node, npm, uv).
+.PHONY: interop
+interop:
+	./interop/run.sh
