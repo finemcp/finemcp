@@ -312,6 +312,7 @@ type Client struct {
 	// Request correlation.
 	mu      sync.Mutex
 	pending map[string]chan *finemcp.JSONRPCResponse
+	listens map[string]chan finemcp.SubscriptionFilter // subscriptions/listen requests awaiting their acknowledgement
 	idSeq   uint64
 	closed  bool
 
@@ -2191,6 +2192,8 @@ func (c *Client) handleNotification(method string, params json.RawMessage) {
 				c.opts.OnLogMessage(p)
 			}
 		}
+	case finemcp.MethodSubscriptionsAcknowledged:
+		c.handleListenAck(params)
 	case finemcp.MethodToolsListChanged:
 		if c.opts.OnToolsListChanged != nil {
 			c.opts.OnToolsListChanged()
