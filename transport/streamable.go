@@ -447,6 +447,7 @@ func peekStateless(body []byte) (statelessPeek, bool) {
 		Params struct {
 			Name      string          `json:"name"`
 			URI       string          `json:"uri"`
+			TaskID    string          `json:"taskId"`
 			Arguments json.RawMessage `json:"arguments"`
 			Meta      struct {
 				Version string `json:"io.modelcontextprotocol/protocolVersion"`
@@ -460,8 +461,11 @@ func peekStateless(body []byte) (statelessPeek, bool) {
 		return statelessPeek{}, false
 	}
 	name := p.Params.Name
-	if p.Method == "resources/read" {
+	switch p.Method {
+	case "resources/read":
 		name = p.Params.URI
+	case "tasks/get", "tasks/update", "tasks/cancel":
+		name = p.Params.TaskID
 	}
 	return statelessPeek{method: p.Method, name: name, version: p.Params.Meta.Version, hasID: p.ID != nil, id: idOrNil(p.ID), args: p.Params.Arguments}, true
 }
@@ -478,6 +482,9 @@ var nameHeaderMethods = map[string]bool{
 	"tools/call":     true,
 	"prompts/get":    true,
 	"resources/read": true,
+	"tasks/get":      true,
+	"tasks/update":   true,
+	"tasks/cancel":   true,
 }
 
 // checkStatelessHeaders validates Mcp-Method and Mcp-Name against the body.

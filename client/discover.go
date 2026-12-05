@@ -195,6 +195,17 @@ func checkResultType(result any) error {
 	if rt == "" || rt == finemcp.ResultTypeComplete {
 		return nil
 	}
+	if rt == finemcp.ResultTypeTask {
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInputRequired, err)
+		}
+		var st finemcp.TaskState
+		if err := json.Unmarshal(raw, &st); err != nil || st.TaskID == "" {
+			return fmt.Errorf("client: malformed task handle: %v", err)
+		}
+		return &taskHandleError{task: &st}
+	}
 	if rt != finemcp.ResultTypeInputRequired {
 		return fmt.Errorf("%w: resultType=%q", ErrInputRequired, rt)
 	}

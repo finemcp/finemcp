@@ -369,9 +369,10 @@ func peekStateless(data []byte) (statelessRequest, bool) {
 	var p struct {
 		Method string `json:"method"`
 		Params struct {
-			Name string `json:"name"`
-			URI  string `json:"uri"`
-			Meta struct {
+			Name   string `json:"name"`
+			URI    string `json:"uri"`
+			TaskID string `json:"taskId"`
+			Meta   struct {
 				Version string `json:"io.modelcontextprotocol/protocolVersion"`
 			} `json:"_meta"`
 		} `json:"params"`
@@ -386,6 +387,8 @@ func peekStateless(data []byte) (statelessRequest, bool) {
 		name = p.Params.Name
 	case "resources/read":
 		name = p.Params.URI
+	case "tasks/get", "tasks/update", "tasks/cancel":
+		name = p.Params.TaskID
 	}
 	return statelessRequest{version: p.Params.Meta.Version, method: p.Method, name: name}, true
 }
