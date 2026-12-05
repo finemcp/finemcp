@@ -24,7 +24,7 @@ type CORSOptions struct {
 
 	// AllowedHeaders lists the HTTP headers the client is allowed to send.
 	// Defaults to Content-Type, Accept, Mcp-Session-Id, Last-Event-ID,
-	// Mcp-Protocol-Version if empty.
+	// Mcp-Protocol-Version, Mcp-Method, Mcp-Name if empty.
 	AllowedHeaders []string
 
 	// ExposedHeaders lists the response headers the browser is allowed to access.
@@ -51,6 +51,8 @@ var defaultAllowedHeaders = []string{
 	"Mcp-Session-Id",
 	"Last-Event-ID",
 	"Mcp-Protocol-Version",
+	"Mcp-Method",
+	"Mcp-Name",
 }
 
 // defaultExposedHeaders are the response headers MCP clients need to read.
@@ -193,4 +195,11 @@ func isValidOrigin(origin string) bool {
 		}
 	}
 	return utf8.ValidString(origin)
+}
+
+// DefaultAllowedHeaders returns the headers allowed when
+// CORSOptions.AllowedHeaders is empty. Append (*finemcp.Server).ParamHeaderNames()
+// to it when tools declare x-mcp-header parameters.
+func DefaultAllowedHeaders() []string {
+	return append([]string(nil), defaultAllowedHeaders...)
 }

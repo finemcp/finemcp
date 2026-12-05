@@ -30,6 +30,10 @@ import (
 
 const protocolVersion = finemcp.ProtocolVersion
 
+// StatelessProtocolVersion is the first MCP version without the initialize
+// handshake (per-request _meta, server/discover).
+const StatelessProtocolVersion = "2026-07-28"
+
 // ── Server ──────────────────────────────────────────────────────────
 
 // Server is an in-process MCP test server. It wraps [finemcp.Server]
@@ -50,11 +54,26 @@ type serverConfig struct {
 	templates  []*finemcp.ResourceTemplate
 	prompts    []*finemcp.Prompt
 	middleware []finemcp.Middleware
+	serverOpts []finemcp.ServerOption
 }
 
 type rawTool struct {
 	name    string
 	handler finemcp.ToolHandler
+}
+
+// WithServerOption passes a [finemcp.ServerOption] to the underlying server,
+// for settings mcptest has no dedicated option for.
+func WithServerOption(opt finemcp.ServerOption) Option {
+	return func(c *serverConfig) { c.serverOpts = append(c.serverOpts, opt) }
+}
+
+// WithStateless makes the server accept MCP 2026-07-28 (stateless) requests,
+// in addition to the default versions. Use [Server.StatelessCall] and
+// [Server.Discover] to exercise it.
+func WithStateless() Option {
+	return WithServerOption(finemcp.WithSupportedVersions(
+		append([]string{StatelessProtocolVersion}, finemcp.DefaultSupportedVersions()...)...))
 }
 
 // WithTool registers a raw [finemcp.ToolHandler] under the given name.
@@ -109,7 +128,7 @@ func NewServer(t *testing.T, opts ...Option) *Server {
 		o(&cfg)
 	}
 
-	s := finemcp.NewServer("test", "1.0")
+	s := finemcp.NewServer("test", "1.0", cfg.serverOpts...)
 
 	for _, mw := range cfg.middleware {
 		s.Use(mw)
@@ -186,6 +205,36 @@ func (s *Server) Initialize(t *testing.T) *finemcp.JSONRPCResponse {
 		"clientInfo":      map[string]any{"name": "mcptest", "version": "0.1"},
 	}
 	return s.RawCall(t, "initialize", marshalJSON(t, params))
+}
+
+// Discover sends a "server/discover" request. It needs no Initialize call.
+func (s *Server) Discover(t *testing.T) *finemcp.JSONRPCResponse {
+	t.Helper()
+	return s.RawCall(t, "server/discover", nil)
+}
+
+// StatelessCall sends a request the way an MCP 2026-07-28 client does: the
+// protocol version, client capabilities and client info travel in params._meta
+// and no Initialize call is needed. params may be nil or a JSON object; any
+// _meta it already holds is kept. The server must have been built with
+// [WithStateless].
+func (s *Server) StatelessCall(t *testing.T, method string, params json.RawMessage) *finemcp.JSONRPCResponse {
+	t.Helper()
+	m := map[string]any{}
+	if len(params) > 0 && string(params) != "null" {
+		if err := json.Unmarshal(params, &m); err != nil {
+			t.Fatalf("mcptest: StatelessCall %q: params must be a JSON object: %v", method, err)
+		}
+	}
+	meta, _ := m["_meta"].(map[string]any)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta[finemcp.MetaKeyProtocolVersion] = StatelessProtocolVersion
+	meta[finemcp.MetaKeyClientCapabilities] = map[string]any{}
+	meta[finemcp.MetaKeyClientInfo] = map[string]any{"name": "mcptest", "version": "0.1"}
+	m["_meta"] = meta
+	return s.RawCall(t, method, marshalJSON(t, m))
 }
 
 // CallTool sends a "tools/call" request for the named tool with the given arguments.
@@ -307,6 +356,29 @@ func AssertError(t *testing.T, resp *finemcp.JSONRPCResponse, code int, msgSubst
 	}
 	if !strings.Contains(resp.Error.Message, msgSubstr) {
 		t.Errorf("error message = %q, want substring %q", resp.Error.Message, msgSubstr)
+	}
+}
+
+// AssertResultType fails the test if the result's resultType field does not
+// equal want (MCP 2026-07-28 results carry "complete" or "input_required").
+func AssertResultType(t *testing.T, resp *finemcp.JSONRPCResponse, want string) {
+	t.Helper()
+	AssertNoError(t, resp)
+	raw, err := json.Marshal(resp.Result)
+	if err != nil {
+		t.Fatalf("mcptest: marshal result: %v", err)
+	}
+	var r struct {
+		ResultType *string `json:"resultType"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatalf("mcptest: decode result: %v", err)
+	}
+	if r.ResultType == nil {
+		t.Fatalf("result has no resultType, want %q", want)
+	}
+	if *r.ResultType != want {
+		t.Errorf("resultType = %q, want %q", *r.ResultType, want)
 	}
 }
 

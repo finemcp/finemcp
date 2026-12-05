@@ -50,13 +50,18 @@ type ElicitationResult struct {
 //   - The client must have declared elicitation capability (ClientCaps.Elicitation != nil).
 //   - The transport must provide a RequestSender via context.
 func (s *Server) ElicitUser(ctx context.Context, params ElicitationParams) (*ElicitationResult, error) {
-	if !s.initialized.Load() {
-		return nil, errNotInitializedYet
+	var hasElicitation bool
+	if rm := RequestMetaFromCtx(ctx); rm != nil && isStatelessVersion(rm.ProtocolVersion) {
+		// MCP 2026-07-28: capabilities travel with the request.
+		hasElicitation = rm.ClientCapabilities.Elicitation != nil
+	} else {
+		if !s.initialized.Load() {
+			return nil, errNotInitializedYet
+		}
+		s.mu.RLock()
+		hasElicitation = s.clientCaps.Elicitation != nil
+		s.mu.RUnlock()
 	}
-
-	s.mu.RLock()
-	hasElicitation := s.clientCaps.Elicitation != nil
-	s.mu.RUnlock()
 
 	if !hasElicitation {
 		return nil, errElicitationNotSupported

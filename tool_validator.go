@@ -1,6 +1,9 @@
 package finemcp
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	errToolNameEmpty   = errors.New("tool name must not be empty")
@@ -48,5 +51,17 @@ func validateHandler(handler ToolHandler) error {
 	if handler == nil {
 		return errToolHandlerNil
 	}
+	return nil
+}
+
+// validateParamHeaders rejects a tool whose inputSchema carries an invalid
+// x-mcp-header declaration. A compliant client would drop such a tool from
+// its tools/list, so failing at registration surfaces the mistake early.
+func validateParamHeaders(tool *Tool) error {
+	decls, err := ParamHeaders(tool.InputSchema)
+	if err != nil {
+		return fmt.Errorf("tool %q: %w", tool.Name, err)
+	}
+	tool.paramHeaders = decls
 	return nil
 }

@@ -157,6 +157,31 @@ s.OnSessionToolShadow(func(sessionID, toolName string) {
 | `WithMaxSessionTools(n)` | 100 per session |
 | `WithMaxSessions(n)` | 10,000 |
 
+## Parameter Headers (`x-mcp-header`)
+
+With MCP `2026-07-28` over Streamable HTTP, a tool can ask clients to mirror selected arguments into HTTP headers so gateways and load balancers can route on them without reading the body. Mark a property in the input schema:
+
+```go
+tool, _ := finemcp.NewTool("deploy", handler, finemcp.WithInputSchema(map[string]any{
+    "type": "object",
+    "properties": map[string]any{
+        "region": map[string]any{"type": "string", "x-mcp-header": "Region"},
+    },
+}))
+```
+
+The client then sends `Mcp-Param-Region: <value>` and the server rejects a request whose header and body disagree with HTTP 400 and error `-32020` (`HeaderMismatch`).
+
+Rules:
+
+- Only `string`, `integer` and `boolean` properties, reached through `properties` keys (not under `items`, `$ref`, `allOf`, `anyOf`, `oneOf`, `not` or `if`). A type array such as `["string","null"]` is fine.
+- Names must be HTTP tokens and unique ignoring case. `RegisterTool` returns an error for an invalid declaration.
+- Non-ASCII values, control characters and leading/trailing spaces are sent as `=?base64?<base64>?=`. `null` or absent arguments send no header.
+- Headers are visible to every proxy: never mark secrets.
+- Browser clients need the names in `CORSOptions.AllowedHeaders`: `append(transport.DefaultAllowedHeaders(), srv.ParamHeaderNames()...)`.
+
+The `client` package does all of this automatically once `Initialize` negotiated `2026-07-28`. It drops tools with invalid declarations from `ListTools` and, on a `HeaderMismatch`, refreshes the tool list and retries once.
+
 ## Dynamic Tool Management
 
 Tools can be added and removed at runtime:

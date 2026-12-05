@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/codes"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -413,4 +414,70 @@ func findMetric(rm metricdata.ResourceMetrics, name string) *metricdata.Metrics 
 		}
 	}
 	return nil
+}
+
+// ── _meta trace context ─────────────────────────────────────────────
+
+const metaTraceID = "0af7651916cd43dd8448eb211c80319c"
+
+func runWithMeta(t *testing.T, meta map[string]any, parent context.Context) (*tracetest.InMemoryExporter, context.Context) {
+	t.Helper()
+	exp, tp := newTestTracer()
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	var seen context.Context
+	handler := OTel(WithTracerProvider(tp), WithMetrics(false))(func(ctx context.Context, _ []byte) ([]byte, error) {
+		seen = ctx
+		return []byte("ok"), nil
+	})
+	ctx := finemcp.WithToolName(parent, "greet")
+	if meta != nil {
+		ctx = finemcp.WithMeta(ctx, meta)
+	}
+	if _, err := handler(ctx, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	tp.ForceFlush(context.Background())
+	return exp, seen
+}
+
+func TestOTel_ContinuesTraceFromMeta(t *testing.T) {
+	t.Parallel()
+	exp, _ := runWithMeta(t, map[string]any{
+		"traceparent": "00-" + metaTraceID + "-b7ad6b7169203331-01",
+	}, context.Background())
+
+	spans := exp.GetSpans()
+	if len(spans) != 1 {
+		t.Fatalf("spans = %d", len(spans))
+	}
+	if got := spans[0].SpanContext.TraceID().String(); got != metaTraceID {
+		t.Errorf("trace ID = %s, want %s", got, metaTraceID)
+	}
+	if got := spans[0].Parent.SpanID().String(); got != "b7ad6b7169203331" {
+		t.Errorf("parent span = %s", got)
+	}
+}
+
+func TestOTel_IgnoresMalformedMetaTraceparent(t *testing.T) {
+	t.Parallel()
+	exp, _ := runWithMeta(t, map[string]any{"traceparent": "garbage", "baggage": 42}, context.Background())
+	spans := exp.GetSpans()
+	if len(spans) != 1 {
+		t.Fatalf("spans = %d", len(spans))
+	}
+	if spans[0].SpanContext.TraceID().String() == metaTraceID || spans[0].Parent.IsValid() {
+		t.Error("malformed traceparent must start a fresh root span")
+	}
+}
+
+func TestOTel_ExtractsBaggageFromMeta(t *testing.T) {
+	t.Parallel()
+	_, seen := runWithMeta(t, map[string]any{
+		"traceparent": "00-" + metaTraceID + "-b7ad6b7169203331-01",
+		"baggage":     "tenant=acme",
+	}, context.Background())
+	if got := baggage.FromContext(seen).Member("tenant").Value(); got != "acme" {
+		t.Errorf("baggage tenant = %q", got)
+	}
 }

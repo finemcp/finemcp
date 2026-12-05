@@ -28,6 +28,7 @@ const maxRefDepth = 32
 //     with a human-readable message listing the violated constraints.
 //
 // Supported JSON Schema keywords (Draft 2020-12 subset):
+//   - allOf, anyOf, oneOf, not, const — composition (bounded work per value)
 //   - type, required, properties — object structure
 //   - enum — restrict values to a fixed set
 //   - pattern — regex validation for strings
@@ -74,7 +75,12 @@ func Validation() finemcp.Middleware {
 			}
 
 			// Validate against the schema.
-			if errs := validateObject(schema, data, "", defs, maxRefDepth); len(errs) > 0 {
+			errs := validateObject(schema, data, "", defs, maxRefDepth)
+			if hasComposition(schema) {
+				budget := maxCompositionWork
+				errs = append(errs, validateComposition(schema, data, "", defs, maxRefDepth, &budget)...)
+			}
+			if len(errs) > 0 {
 				return nil, fmt.Errorf("validation failed: %s", strings.Join(errs, "; "))
 			}
 
@@ -240,6 +246,18 @@ func validateObject(schema map[string]any, data map[string]any, prefix string, d
 // resolveSchema consumes it only when an actual $ref hop occurs.
 func validateValue(propSchema map[string]any, val any, path string, defs map[string]any, depth int) []string {
 	propSchema = resolveSchema(propSchema, defs, depth)
+	if hasComposition(propSchema) {
+		budget := maxCompositionWork
+		if errs := validateComposition(propSchema, val, path, defs, depth, &budget); len(errs) > 0 {
+			return errs
+		}
+	}
+	return validateValueBody(propSchema, val, path, defs, depth)
+}
+
+// validateValueBody applies the type-based keywords of an already resolved
+// schema (composition keywords are handled by validateComposition).
+func validateValueBody(propSchema map[string]any, val any, path string, defs map[string]any, depth int) []string {
 	var errs []string
 
 	// enum — applicable to any type.
@@ -600,4 +618,146 @@ func jsonTypeName(v any) string {
 	default:
 		return fmt.Sprintf("%T", v)
 	}
+}
+
+// ── Composition ─────────────────────────────────────────────────────
+
+// maxCompositionWork bounds how many composition sub-schemas are evaluated
+// for one value. It stops $ref cycles through allOf/anyOf/oneOf/not and
+// pathological fan-out from hanging a request.
+const maxCompositionWork = 256
+
+// hasComposition reports whether the schema uses a composition keyword or const.
+func hasComposition(schema map[string]any) bool {
+	for _, k := range [...]string{"allOf", "anyOf", "oneOf", "not", "const"} {
+		if _, ok := schema[k]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// validateComposition evaluates allOf, anyOf, oneOf, not and const. budget is
+// shared by every sub-schema evaluated for the same value; when it runs out
+// the value is rejected rather than evaluated further.
+func validateComposition(schema map[string]any, val any, path string, defs map[string]any, depth int, budget *int) []string {
+	var errs []string
+	where := path
+	if where == "" {
+		where = "input"
+	}
+
+	if c, ok := schema["const"]; ok && !jsonEqual(c, val) {
+		errs = append(errs, fmt.Sprintf("%s: must equal the const value", where))
+	}
+	if subs := schemaList(schema["allOf"]); subs != nil {
+		for _, sub := range subs {
+			if *budget <= 0 {
+				return append(errs, tooComplexError(path))
+			}
+			errs = append(errs, validateBranch(sub, val, path, defs, depth, budget)...)
+		}
+	}
+	if subs := schemaList(schema["anyOf"]); subs != nil {
+		matched := false
+		for _, sub := range subs {
+			if *budget <= 0 {
+				return append(errs, tooComplexError(path))
+			}
+			if len(validateBranch(sub, val, path, defs, depth, budget)) == 0 {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			errs = append(errs, fmt.Sprintf("%s: must match at least one anyOf schema", where))
+		}
+	}
+	if subs := schemaList(schema["oneOf"]); subs != nil {
+		matches := 0
+		for _, sub := range subs {
+			if *budget <= 0 {
+				return append(errs, tooComplexError(path))
+			}
+			if len(validateBranch(sub, val, path, defs, depth, budget)) == 0 {
+				matches++
+			}
+		}
+		if matches != 1 {
+			errs = append(errs, fmt.Sprintf("%s: must match exactly one oneOf schema (matched %d)", where, matches))
+		}
+	}
+	if raw, ok := schema["not"]; ok {
+		if sub, ok := asSchema(raw); ok && len(validateBranch(sub, val, path, defs, depth, budget)) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: must not match the not schema", where))
+		}
+	}
+	return errs
+}
+
+// validateBranch validates val against one composition sub-schema, spending
+// from the shared budget.
+func validateBranch(sub map[string]any, val any, path string, defs map[string]any, depth int, budget *int) []string {
+	if *budget <= 0 {
+		return []string{tooComplexError(path)}
+	}
+	*budget--
+	sub = resolveSchema(sub, defs, depth)
+	var errs []string
+	if hasComposition(sub) {
+		errs = validateComposition(sub, val, path, defs, depth, budget)
+	}
+	if _, typed := sub["type"]; !typed {
+		// Branches such as {"required": ["a"]} omit "type" but still apply
+		// their object keywords to object values.
+		_, hasReq := sub["required"]
+		_, hasProps := sub["properties"]
+		if obj, ok := val.(map[string]any); ok && (hasReq || hasProps) {
+			return append(errs, validateObject(sub, obj, path, defs, depth)...)
+		}
+	}
+	return append(errs, validateValueBody(sub, val, path, defs, depth)...)
+}
+
+func tooComplexError(path string) string {
+	return fmt.Sprintf("%s: schema too complex to validate", pathOrInput(path))
+}
+
+func pathOrInput(path string) string {
+	if path == "" {
+		return "input"
+	}
+	return path
+}
+
+// asSchema converts a sub-schema value into a schema map. Boolean schemas
+// (valid in JSON Schema 2020-12) become {} (accepts everything) for true and
+// {"not": {}} (accepts nothing) for false.
+func asSchema(v any) (map[string]any, bool) {
+	switch t := v.(type) {
+	case map[string]any:
+		return t, true
+	case bool:
+		if t {
+			return map[string]any{}, true
+		}
+		return map[string]any{"not": map[string]any{}}, true
+	}
+	return nil, false
+}
+
+// schemaList converts a composition keyword value into its sub-schemas.
+// Entries that are not schemas are skipped; nil means the keyword is absent or malformed.
+func schemaList(v any) []map[string]any {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(arr))
+	for _, e := range arr {
+		if m, ok := asSchema(e); ok {
+			out = append(out, m)
+		}
+	}
+	return out
 }

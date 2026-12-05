@@ -62,6 +62,14 @@ const (
 	// ctxKeySimDepth tracks the current simulation nesting depth.
 	ctxKeySimDepth
 
+	// ctxKeyRequestMeta stores the parsed per-request protocol metadata
+	// (MCP 2026-07-28 _meta keys).
+	ctxKeyRequestMeta
+
+	// ctxKeyLongLived marks a request whose transport can hold the response
+	// open (a stream) while the handler runs.
+	ctxKeyLongLived
+
 	// ctxKeyToolStream stores the *ToolStream for streaming tool responses.
 	ctxKeyToolStream
 )

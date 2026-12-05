@@ -9,8 +9,8 @@ TESTPACKAGES ?= $(shell $(GO) list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.Im
 COVERAGE_MIN ?= 85
 TIMEOUT ?= 120s
 
-GOLANGCI_LINT := GOTOOLCHAIN=go1.25.10 $(GO) run github.com/golangci/golangci-lint/cmd/golangci-lint@latest
-GOVULNCHECK   := GOTOOLCHAIN=go1.25.10 $(GO) run golang.org/x/vuln/cmd/govulncheck@latest
+GOLANGCI_LINT := GOTOOLCHAIN=go1.26.0 $(GO) run github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+GOVULNCHECK   := $(GO) run golang.org/x/vuln/cmd/govulncheck@latest
 GOSEC         := $(GO) run github.com/securego/gosec/v2/cmd/gosec@latest
 MISSPELL      := $(GO) run github.com/client9/misspell/cmd/misspell@latest
 

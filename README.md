@@ -10,7 +10,7 @@
   <a href="https://github.com/finemcp/finemcp/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/finemcp/finemcp/ci.yml?branch=main&label=CI" alt="CI"></a>
   <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP%20Spec-2025--11--25-blue" alt="MCP Spec"></a>
   <a href="https://pkg.go.dev/github.com/finemcp/finemcp"><img src="https://pkg.go.dev/badge/github.com/finemcp/finemcp.svg" alt="Go Reference"></a>
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.25%20%7C%201.26-00ADD8" alt="Go Version"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.26-00ADD8" alt="Go Version"></a>
   <a href="https://finemcp.dev/docs/"><img src="https://img.shields.io/badge/docs-finemcp.dev-blue" alt="Docs"></a>
   <a href="https://goreportcard.com/report/github.com/finemcp/finemcp"><img src="https://goreportcard.com/badge/github.com/finemcp/finemcp" alt="Go Report Card"></a>
   <a href="https://github.com/finemcp/finemcp/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"></a>
@@ -323,7 +323,7 @@ Install the FineMCP framework to build MCP servers and clients:
 go get github.com/finemcp/finemcp
 ```
 
-**Go version**: Go 1.25+ required (latest two stable releases supported), following the [Go release policy](https://go.dev/doc/devel/release#policy).
+**Go version**: Go 1.26+ required, following the [Go release policy](https://go.dev/doc/devel/release#policy).
 
 ### Packages
 

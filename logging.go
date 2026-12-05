@@ -63,8 +63,17 @@ type LogHandler func(ctx context.Context, level LogLevel) error
 // with the provided log level and message data.
 // Returns errNotInitialized if the handshake hasn't completed, since the
 // protocol version and client capabilities are unknown until then.
+//
+// For a request that carries MCP 2026-07-28 per-request metadata, the message
+// is sent only when the request set io.modelcontextprotocol/logLevel and level
+// is at least that severe; otherwise it is silently dropped and nil is
+// returned.
 func (s *Server) SendLogMessage(ctx context.Context, level LogLevel, logger string, data any) error {
-	if !s.initialized.Load() {
+	if rm := RequestMetaFromCtx(ctx); rm != nil && isStatelessVersion(rm.ProtocolVersion) {
+		if rm.LogLevel == "" || logLevelSeverity[level] < logLevelSeverity[rm.LogLevel] {
+			return nil
+		}
+	} else if !s.initialized.Load() {
 		return errNotInitialized
 	}
 
