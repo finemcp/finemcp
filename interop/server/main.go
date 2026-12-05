@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/finemcp/finemcp"
@@ -79,6 +80,38 @@ func main() {
 				return []byte("declined"), nil
 			}
 			return []byte("confirmed"), nil
+		})
+
+	// roots and sample exercise the other two input request kinds.
+	register("roots", map[string]any{"type": "object"},
+		func(ctx context.Context, _ []byte) ([]byte, error) {
+			got, ok, err := finemcp.InputResponseFor[finemcp.ListRootsResult](ctx, "r")
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, finemcp.NeedInput(map[string]finemcp.InputRequest{"r": finemcp.RootsInput()})
+			}
+			uris := make([]string, 0, len(got.Roots))
+			for _, r := range got.Roots {
+				uris = append(uris, r.URI)
+			}
+			return []byte(strings.Join(uris, ",")), nil
+		})
+
+	register("sample", map[string]any{"type": "object"},
+		func(ctx context.Context, _ []byte) ([]byte, error) {
+			got, ok, err := finemcp.InputResponseFor[finemcp.CreateMessageResult](ctx, "s")
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, finemcp.NeedInput(map[string]finemcp.InputRequest{"s": finemcp.SampleInput(finemcp.CreateMessageParams{
+					Messages:  []finemcp.SamplingMessage{{Role: "user", Content: finemcp.TextContent{Text: "say hi"}}},
+					MaxTokens: 16,
+				})})
+			}
+			return []byte(got.Model), nil
 		})
 
 	// version reports the protocol version the request arrived under, so a

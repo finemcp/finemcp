@@ -9,8 +9,14 @@ const negotiation = { pin: { pin: '2026-07-28' }, auto: 'auto', legacy: 'legacy'
 const want = mode === 'legacy' ? 'handshake' : '2026-07-28';
 const client = new Client(
   { name: 'interop-ts', version: '0.0.0' },
-  { versionNegotiation: { mode: negotiation }, capabilities: { elicitation: {} } },
+  { versionNegotiation: { mode: negotiation }, capabilities: { elicitation: {}, roots: {}, sampling: {} } },
 );
+client.setRequestHandler('roots/list', async () => ({ roots: [{ uri: 'file:///work' }, { uri: 'file:///data' }] }));
+client.setRequestHandler('sampling/createMessage', async () => ({
+  role: 'assistant',
+  content: { type: 'text', text: 'hi' },
+  model: 'interop-model',
+}));
 client.setRequestHandler('elicitation/create', async (req) => {
   assert.strictEqual(req.params.message, 'Proceed?');
   return { action: 'accept', content: { proceed: true } };
@@ -18,7 +24,7 @@ client.setRequestHandler('elicitation/create', async (req) => {
 await client.connect(new StreamableHTTPClientTransport(new URL(process.argv[2])));
 
 const tools = await client.listTools();
-assert.deepStrictEqual(tools.tools.map((t) => t.name).sort(), ['confirm', 'echo', 'progress', 'version']);
+assert.deepStrictEqual(tools.tools.map((t) => t.name).sort(), ['confirm', 'echo', 'progress', 'roots', 'sample', 'version']);
 
 for (const region of ['eu-west', 'ünïcode']) {
   const r = await client.callTool({ name: 'echo', arguments: { text: 'hi', region } });
@@ -34,6 +40,11 @@ if (mode !== 'legacy') {
   assert.ok(!c.isError, JSON.stringify(c));
   assert.strictEqual(c.content[0].text, 'confirmed');
   console.log('confirm:', c.content[0].text);
+  const roots = await client.callTool({ name: 'roots', arguments: {} });
+  assert.deepStrictEqual(roots.content[0].text.split(',').sort(), ['file:///data', 'file:///work']);
+  const smp = await client.callTool({ name: 'sample', arguments: {} });
+  assert.strictEqual(smp.content[0].text, 'interop-model');
+  console.log('roots+sample ok');
 }
 const seen = [];
 const r = await client.callTool({ name: 'progress', arguments: {} }, { onprogress: (p) => seen.push(p.progress) });

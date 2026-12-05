@@ -152,10 +152,18 @@ func RequestState(ctx context.Context) []byte {
 	return nil
 }
 
+// minRequestStateKey is the shortest accepted WithRequestStateKey secret.
+const minRequestStateKey = 16
+
 // WithRequestStateKey sets the secret that protects requestState. Servers that
 // answer the same client from several instances must share it; by default each
-// server uses a random key, so state does not survive a restart.
+// server uses a random key, so state does not survive a restart. It panics if
+// the key is shorter than 16 bytes, since a guessable key would let clients
+// forge state.
 func WithRequestStateKey(key []byte) ServerOption {
+	if len(key) < minRequestStateKey {
+		panic(fmt.Sprintf("finemcp: WithRequestStateKey needs at least %d bytes, got %d", minRequestStateKey, len(key)))
+	}
 	return func(s *Server) {
 		sum := sha256.Sum256(key)
 		s.stateKey = sum[:]
