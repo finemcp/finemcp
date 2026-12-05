@@ -70,10 +70,23 @@ func (p ElicitationParams) validate() error {
 		if len(p.RequestedSchema) == 0 {
 			return errors.New("requestedSchema is required in form mode")
 		}
-		if t, _ := p.RequestedSchema["type"].(string); t != "object" {
+		// Inspect the encoded form so typed maps (map[string]map[string]string,
+		// structs) are accepted like map[string]any.
+		raw, err := json.Marshal(p.RequestedSchema)
+		if err != nil {
+			return fmt.Errorf("requestedSchema is not valid JSON: %w", err)
+		}
+		var schema struct {
+			Type       string                     `json:"type"`
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			return fmt.Errorf("requestedSchema must be an object: %w", err)
+		}
+		if schema.Type != "object" {
 			return errors.New(`requestedSchema must have "type": "object"`)
 		}
-		if _, ok := p.RequestedSchema["properties"].(map[string]any); !ok {
+		if schema.Properties == nil {
 			return errors.New("requestedSchema must define properties")
 		}
 	case ElicitModeURL:
@@ -100,20 +113,20 @@ func (p ElicitationParams) validate() error {
 //   - The client must have declared elicitation capability (ClientCaps.Elicitation != nil).
 //   - The transport must provide a RequestSender via context.
 func (s *Server) ElicitUser(ctx context.Context, params ElicitationParams) (*ElicitationResult, error) {
-	var hasElicitation bool
+	var caps *ElicitationCapability
 	if rm := RequestMetaFromCtx(ctx); rm != nil && isStatelessVersion(rm.ProtocolVersion) {
 		// MCP 2026-07-28: capabilities travel with the request.
-		hasElicitation = rm.ClientCapabilities.Elicitation != nil
+		caps = rm.ClientCapabilities.Elicitation
 	} else {
 		if !s.initialized.Load() {
 			return nil, errNotInitializedYet
 		}
 		s.mu.RLock()
-		hasElicitation = s.clientCaps.Elicitation != nil
+		caps = s.clientCaps.Elicitation
 		s.mu.RUnlock()
 	}
 
-	if !hasElicitation {
+	if caps == nil {
 		return nil, errElicitationNotSupported
 	}
 
@@ -125,6 +138,9 @@ func (s *Server) ElicitUser(ctx context.Context, params ElicitationParams) (*Eli
 	// Validate params
 	if err := params.validate(); err != nil {
 		return nil, err
+	}
+	if !caps.supportsMode(params.Mode) {
+		return nil, fmt.Errorf("%w: mode %q", errElicitationNotSupported, params.Mode)
 	}
 
 	resp, err := sender(ctx, methodElicitationCreate, params)
