@@ -5,6 +5,10 @@ description: "Send structured log messages from the server to the client"
 weight: 5
 ---
 
+{{< callout type="warning" >}}
+Logging is deprecated by MCP 2026-07-28 (SEP-2577): `logging/setLevel` is removed and the client sets the level per request with `io.modelcontextprotocol/logLevel`. `SendLogMessage` honours that level on 2026-07-28 requests and keeps the `setLevel` behaviour for earlier versions.
+{{< /callout >}}
+
 Servers can send structured log messages to connected clients. An optional log handler controls which levels are allowed.
 
 ## Sending Logs

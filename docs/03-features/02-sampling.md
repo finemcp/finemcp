@@ -5,6 +5,10 @@ description: "Server-initiated LLM requests to the client"
 weight: 2
 ---
 
+{{< callout type="warning" >}}
+Sampling is deprecated by MCP 2026-07-28 (SEP-2577), and so are the `includeContext` values `thisServer` and `allServers`. Over that version, return `finemcp.NeedInput` with `finemcp.SampleInput` from the handler (see [Elicitation](../03-elicitation/#multi-round-trip-requests-mcp-2026-07-28)). `CreateMessage` keeps working for earlier protocol versions.
+{{< /callout >}}
+
 Sampling lets a server ask the client to perform LLM inference. The server sends a `createMessage` request to the client, which runs the prompt through its LLM and returns the result.
 
 ## How It Works

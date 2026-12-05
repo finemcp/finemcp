@@ -5,6 +5,10 @@ description: "Root URIs that define the content boundaries visible to the server
 weight: 6
 ---
 
+{{< callout type="warning" >}}
+Roots are deprecated by MCP 2026-07-28 (SEP-2577). Over that version, return `finemcp.NeedInput` with `finemcp.RootsInput` from a handler to ask the client for its roots. The registry below keeps working for earlier protocol versions.
+{{< /callout >}}
+
 Roots are URI-based entry points that tell clients what content namespaces the server operates on.
 
 ## Creating Roots
