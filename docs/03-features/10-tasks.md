@@ -42,7 +42,7 @@ working ──► input_required ──► working ──► completed | failed 
 - `failed`: a JSON-RPC error ended the task. It is reported in `error`.
 - `cancelled`: the client asked to stop, or the run timed out.
 
-Tasks expire after one hour (`ttlMs`) and are dropped; a store created with `WithMaxTasks` also bounds how many exist. A task can only be reached by the caller that created it (by authenticated subject and tenant); other callers get the same "not found" as for an unknown id.
+Tasks expire after one hour (`ttlMs`) and are dropped. A task can hold a goroutine for up to five minutes, so give a server that is open to untrusted clients a bounded store: `NewTaskStore(finemcp.WithMaxTasks(n))`. A full store refuses new tasks. A task can only be reached by the caller that created it (by authenticated subject and tenant); other callers get the same "not found" as for an unknown id.
 
 ### Methods
 
