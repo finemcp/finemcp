@@ -65,6 +65,10 @@ func (s *Server) RegisterRoot(r *Root) error {
 }
 
 // ListRoots returns all registered roots, sorted by URI.
+//
+// Deprecation: the roots feature is deprecated by MCP 2026-07-28 (SEP-2577).
+// Over that version ask the client for its roots with [RootsInput] from a
+// handler instead.
 func (s *Server) ListRoots() []*Root {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
