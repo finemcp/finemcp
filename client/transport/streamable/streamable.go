@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/finemcp/finemcp"
@@ -39,6 +40,7 @@ type Transport struct {
 	cfg       Config
 	client    *http.Client
 	sessionID string
+	version   atomic.Value // string: protocol version negotiated by initialize
 
 	// SSE stream for server-initiated messages.
 	sseCancel  context.CancelFunc
@@ -97,6 +99,7 @@ func (t *Transport) Send(ctx context.Context, data []byte) error {
 			req.Header.Add(k, v)
 		}
 	}
+	isInit := isInitializeRequest(data)
 	if stateless, ok := peekStateless(data); ok {
 		// MCP 2026-07-28: no session; the routing headers mirror the body.
 		req.Header.Set("Mcp-Protocol-Version", stateless.version)
@@ -106,6 +109,7 @@ func (t *Transport) Send(ctx context.Context, data []byte) error {
 		}
 	} else if t.sessionID != "" {
 		req.Header.Set("Mcp-Session-Id", t.sessionID)
+		t.setVersionHeader(req)
 	}
 
 	resp, err := t.client.Do(req)
@@ -149,8 +153,31 @@ func (t *Transport) Send(ctx context.Context, data []byte) error {
 	if err != nil {
 		return fmt.Errorf("streamable transport: read body: %w", err)
 	}
+	if isInit {
+		t.noteNegotiatedVersion(body)
+	}
 	t.enqueue(body)
 	return nil
+}
+
+// setVersionHeader sends the version agreed by initialize, which servers
+// require on every request after the handshake (MCP 2025-06-18+).
+func (t *Transport) setVersionHeader(req *http.Request) {
+	if v, _ := t.version.Load().(string); v != "" {
+		req.Header.Set("Mcp-Protocol-Version", v)
+	}
+}
+
+// noteNegotiatedVersion records protocolVersion from an initialize response.
+func (t *Transport) noteNegotiatedVersion(body []byte) {
+	var m struct {
+		Result struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(body, &m) == nil && m.Result.ProtocolVersion != "" {
+		t.version.Store(m.Result.ProtocolVersion)
+	}
 }
 
 // isJSONRPCError reports whether body is a JSON-RPC error response that
@@ -203,6 +230,7 @@ func (t *Transport) Close() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, t.cfg.URL, nil)
 		if err == nil {
 			req.Header.Set("Mcp-Session-Id", t.sessionID)
+			t.setVersionHeader(req)
 			for k, v := range t.cfg.Headers {
 				req.Header.Set(k, v)
 			}
@@ -242,6 +270,7 @@ func (t *Transport) StartSSE(ctx context.Context) error {
 	}
 	if t.sessionID != "" {
 		req.Header.Set("Mcp-Session-Id", t.sessionID)
+		t.setVersionHeader(req)
 	}
 
 	resp, err := t.client.Do(req)
@@ -359,4 +388,12 @@ func peekStateless(data []byte) (statelessRequest, bool) {
 		name = p.Params.URI
 	}
 	return statelessRequest{version: p.Params.Meta.Version, method: p.Method, name: name}, true
+}
+
+// isInitializeRequest reports whether data is an initialize request.
+func isInitializeRequest(data []byte) bool {
+	var p struct {
+		Method string `json:"method"`
+	}
+	return json.Unmarshal(data, &p) == nil && p.Method == "initialize"
 }
