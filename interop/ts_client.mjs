@@ -24,7 +24,7 @@ client.setRequestHandler('elicitation/create', async (req) => {
 await client.connect(new StreamableHTTPClientTransport(new URL(process.argv[2])));
 
 const tools = await client.listTools();
-assert.deepStrictEqual(tools.tools.map((t) => t.name).sort(), ['confirm', 'echo', 'progress', 'roots', 'sample', 'version']);
+assert.deepStrictEqual(tools.tools.map((t) => t.name).filter((n) => !n.startsWith('extra-')).sort(), ['confirm', 'echo', 'progress', 'roots', 'sample', 'touch', 'version']);
 
 for (const region of ['eu-west', 'ünïcode']) {
   const r = await client.callTool({ name: 'echo', arguments: { text: 'hi', region } });

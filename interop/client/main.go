@@ -70,5 +70,17 @@ func main() {
 		log.Fatalf("confirm = %+v", res)
 	}
 	fmt.Println("confirm ok")
+
+	sub, err := c.Listen(ctx, finemcp.SubscriptionFilter{ToolsListChanged: true})
+	if err != nil {
+		log.Fatalf("listen: %v", err)
+	}
+	if !sub.Agreed.ToolsListChanged {
+		log.Fatalf("listen: server did not agree to toolsListChanged: %+v", sub.Agreed)
+	}
+	if err := sub.Close(); err != nil {
+		log.Fatalf("listen close: %v", err)
+	}
+	fmt.Println("listen ok")
 	fmt.Println("OK")
 }

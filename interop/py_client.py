@@ -5,6 +5,7 @@ Usage: uvx --from 'mcp>=2.3' python interop/py_client.py http://127.0.0.1:PORT/
 import asyncio
 import sys
 
+import anyio
 import mcp_types as types
 from mcp import Client
 
@@ -36,7 +37,7 @@ async def main(url: str) -> None:
         assert c.protocol_version == "2026-07-28", c.protocol_version
         tools = await c.list_tools()
         names = sorted(t.name for t in tools.tools)
-        assert names == ["confirm", "echo", "progress", "roots", "sample", "version"], names
+        assert names == ["confirm", "echo", "progress", "roots", "sample", "touch", "version"], names
         r = await c.call_tool("echo", {"text": "hi", "region": "eu-west"})
         assert not r.is_error, r
         print("echo:", r.content)
@@ -50,6 +51,14 @@ async def main(url: str) -> None:
         assert r.content[0].text == "file:///data,file:///work" or r.content[0].text == "file:///work,file:///data", r
         r = await c.call_tool("sample", {})
         assert r.content[0].text == "interop-model", r
+        # subscriptions/listen: a tool-list change reaches the open stream.
+        async with c.listen(tools_list_changed=True) as sub:
+            assert sub.honored.tools_list_changed, sub.honored
+            await c.call_tool("touch", {})
+            with anyio.fail_after(5):
+                event = await sub.__anext__()
+            assert type(event).__name__ == "ToolsListChanged", event
+            print("listen:", type(event).__name__)
         v = await c.call_tool("version", {})
         assert v.content[0].text == "2026-07-28", v.content
         r = await c.call_tool("progress", {}, progress_callback=on_progress)
