@@ -143,7 +143,7 @@ func TestMRTR_RequestStateIsProtected(t *testing.T) {
 	}
 
 	// A different server key rejects the state, like another deployment would.
-	s2 := NewServer("test", "1.0", WithSupportedVersions(v2026), WithRequestStateKey([]byte("another key")))
+	s2 := NewServer("test", "1.0", WithSupportedVersions(v2026), WithRequestStateKey([]byte("another key, long enough")))
 	confirmTool(t, s2, new(int))
 	p := callParams(elicitCaps, map[string]any{"requestState": state})
 	if resp := call(t, s2, "tools/call", p); resp.Error == nil {
@@ -152,7 +152,7 @@ func TestMRTR_RequestStateIsProtected(t *testing.T) {
 }
 
 func TestMRTR_SharedKeyAcrossInstances(t *testing.T) {
-	key := []byte("shared secret")
+	key := []byte("shared secret, long enough")
 	a := NewServer("a", "1", WithSupportedVersions(v2026), WithRequestStateKey(key))
 	b := NewServer("a", "1", WithSupportedVersions(v2026), WithRequestStateKey(key))
 	confirmTool(t, a, new(int))
@@ -313,3 +313,16 @@ func TestMRTR_LegacyRoundLimit(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestWithRequestStateKey_RejectsShortKey(t *testing.T) {
+	for _, key := range [][]byte{nil, []byte("short")} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("key %q: want a panic", key)
+				}
+			}()
+			WithRequestStateKey(key)
+		}()
+	}
+}
