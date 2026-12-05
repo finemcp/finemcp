@@ -112,6 +112,27 @@ func hasStatelessMeta(params json.RawMessage) bool {
 	return v != "" && isStatelessVersion(v)
 }
 
+// IsStatelessRequest reports whether a raw JSON-RPC message carries a
+// 2026-07-28 (or later) protocolVersion in params._meta. Transports use it to
+// route requests that need streaming, such as subscriptions/listen.
+func IsStatelessRequest(msg []byte) bool {
+	var m struct {
+		Params json.RawMessage `json:"params"`
+	}
+	return json.Unmarshal(msg, &m) == nil && hasStatelessMeta(m.Params)
+}
+
+// IsBroadcastNotification reports whether method is a notification the server
+// broadcasts to connected clients before MCP 2026-07-28 and delivers only on a
+// subscriptions/listen stream from then on.
+func IsBroadcastNotification(method string) bool {
+	switch method {
+	case methodToolsListChanged, methodPromptsListChanged, methodResourcesListChanged, methodResourcesUpdated:
+		return true
+	}
+	return false
+}
+
 // remarshal converts a decoded-JSON value into a typed struct.
 func remarshal(v any, out any) error {
 	b, err := json.Marshal(v)

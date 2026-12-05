@@ -284,9 +284,12 @@ func (s *Server) inputRequiredResponse(ctx context.Context, id any, method, targ
 	}
 	for key, r := range ire.Requests {
 		if err := checkInputRequest(r, caps); err != nil {
-			if errors.Is(err, errInputCapability) {
-				return NewErrorResponse(id, ErrCodeMissingRequiredClientCapability,
+			var missing *missingCapabilityError
+			if errors.As(err, &missing) {
+				resp := NewErrorResponse(id, ErrCodeMissingRequiredClientCapability,
 					fmt.Sprintf("input request %q: %v", key, err))
+				resp.Error.Data = map[string]any{"requiredCapabilities": missing.required}
+				return resp
 			}
 			return NewErrorResponse(id, ErrCodeInternalError, fmt.Sprintf("input request %q: %v", key, err))
 		}
@@ -302,7 +305,17 @@ func (s *Server) inputRequiredResponse(ctx context.Context, id any, method, targ
 	return NewResponse(id, res)
 }
 
-var errInputCapability = errors.New("client did not declare the required capability")
+// missingCapabilityError reports that the client did not declare a capability
+// an input request needs. required is what the -32021 error's
+// data.requiredCapabilities tells the client to declare.
+type missingCapabilityError struct {
+	what     string
+	required ClientCaps
+}
+
+func (e *missingCapabilityError) Error() string {
+	return "client did not declare the required capability: " + e.what
+}
 
 // checkInputRequest validates one request and the client's capability for it.
 func checkInputRequest(r InputRequest, caps ClientCaps) error {
@@ -316,7 +329,11 @@ func checkInputRequest(r InputRequest, caps ClientCaps) error {
 			return err
 		}
 		if !caps.Elicitation.supportsMode(p.Mode) {
-			return fmt.Errorf("%w: elicitation", errInputCapability)
+			need := &ElicitationCapability{}
+			if p.Mode == ElicitModeURL {
+				need.URL = &struct{}{}
+			}
+			return &missingCapabilityError{"elicitation", ClientCaps{Elicitation: need}}
 		}
 	case methodSamplingCreateMessage:
 		var p CreateMessageParams
@@ -327,11 +344,11 @@ func checkInputRequest(r InputRequest, caps ClientCaps) error {
 			return errors.New("sampling needs messages and a positive maxTokens")
 		}
 		if caps.Sampling == nil {
-			return fmt.Errorf("%w: sampling", errInputCapability)
+			return &missingCapabilityError{"sampling", ClientCaps{Sampling: &SamplingCapability{}}}
 		}
 	case methodRootsList:
 		if caps.Roots == nil {
-			return fmt.Errorf("%w: roots", errInputCapability)
+			return &missingCapabilityError{"roots", ClientCaps{Roots: &RootsCapability{}}}
 		}
 	default:
 		return fmt.Errorf("unsupported input request method %q", r.Method)
