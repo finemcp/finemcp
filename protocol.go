@@ -125,9 +125,18 @@ type ClientCaps struct {
 	// When non-nil, the server may send user prompt requests to the client.
 	Elicitation *ElicitationCapability `json:"elicitation,omitempty"`
 
+	// Roots indicates the client can answer roots/list requests.
+	Roots *RootsCapability `json:"roots,omitempty"`
+
 	// Extensions advertises optional protocol extensions, keyed by extension
 	// identifier. MCP 2026-07-28.
 	Extensions map[string]any `json:"extensions,omitempty"`
+}
+
+// RootsCapability declares that the client exposes filesystem roots.
+type RootsCapability struct {
+	// ListChanged reports whether the client sends roots/list_changed.
+	ListChanged bool `json:"listChanged,omitempty"`
 }
 
 // SamplingCapability signals that the client supports sampling/createMessage.
@@ -344,6 +353,11 @@ type CallToolParams struct {
 	Arguments json.RawMessage `json:"arguments,omitempty"`
 	Task      *TaskMetadata   `json:"task,omitempty"`
 	Meta      map[string]any  `json:"_meta,omitempty"`
+
+	// InputResponses and RequestState carry the retry of an input_required
+	// result (MCP 2026-07-28 multi round-trip requests).
+	InputResponses map[string]json.RawMessage `json:"inputResponses,omitempty"`
+	RequestState   string                     `json:"requestState,omitempty"`
 }
 
 // SubscribeParams is the client's payload for "resources/subscribe" and

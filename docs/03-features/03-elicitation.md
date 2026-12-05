@@ -51,6 +51,48 @@ tool, _ := finemcp.NewTool("delete-file",
 )
 ```
 
+## Multi round-trip requests (MCP 2026-07-28)
+
+A stateless server cannot send a request to the client in the middle of a call.
+Instead the handler asks for input by returning `finemcp.NeedInput`. The server
+answers the call with an `input_required` result; the client collects the
+input and **retries the same call** with the answers. The handler therefore runs
+again from the start and reads the answers with `InputResponseFor`.
+
+```go
+tool, _ := finemcp.NewTool("delete-file",
+    func(ctx context.Context, input []byte) ([]byte, error) {
+        answer, ok, err := finemcp.InputResponseFor[finemcp.ElicitationResult](ctx, "confirm")
+        if err != nil {
+            return nil, err
+        }
+        if !ok { // first attempt: ask, and come back
+            return nil, finemcp.NeedInput(map[string]finemcp.InputRequest{
+                "confirm": finemcp.ElicitInput(finemcp.ElicitationParams{
+                    Message: "Delete the file?",
+                    RequestedSchema: map[string]any{
+                        "type": "object",
+                        "properties": map[string]any{"confirm": map[string]any{"type": "boolean"}},
+                    },
+                }),
+            })
+        }
+        if !answer.Accepted() || answer.Content["confirm"] != true {
+            return []byte("Deletion cancelled."), nil
+        }
+        return []byte("Deleted"), nil // do the side effect only now
+    })
+```
+
+- `ElicitInput`, `SampleInput` and `RootsInput` build the requests. Keys are yours; the client answers under the same keys.
+- Because the handler re-runs, do side effects only after every answer is present. To carry progress between rounds use `NeedInputWithState(state, requests)` and read it back with `RequestState(ctx)`.
+- `requestState` is encrypted, authenticated, bound to the method, target and caller, and expires after 10 minutes, but it travels through the client: keep it small and re-validate anything security-relevant. Set `WithRequestStateKey` when several server instances serve the same client; otherwise each process uses its own random key.
+- `tools/call`, `prompts/get` and `resources/read` support it.
+- The request is rejected with `-32021` if the client did not declare the capability (`elicitation`, `sampling` or `roots`).
+- **Older protocol versions**: the same handler works. The server fulfils the requests itself with server-initiated requests and re-runs the handler, so you write it once.
+
+The Go client handles this automatically with its `ElicitationHandler`, `SamplingHandler` and `RootsHandler`, retrying up to `MaxInputRounds` (default 8) times. Without a handler for a request, the call fails with `client.ErrInputRequired`.
+
 ## ElicitationParams
 
 The wire format follows the MCP schema.

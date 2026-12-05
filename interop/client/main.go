@@ -20,8 +20,16 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	c, err := client.New(streamable.New(streamable.Config{URL: os.Args[1]}),
-		client.Options{ProtocolVersion: "2026-07-28"})
+	c, err := client.New(streamable.New(streamable.Config{URL: os.Args[1]}), client.Options{
+		ProtocolVersion: "2026-07-28",
+		// The server asks for confirmation by returning input_required.
+		ElicitationHandler: func(_ context.Context, p finemcp.ElicitationParams) (*finemcp.ElicitationResult, error) {
+			if p.Message != "Proceed?" {
+				return nil, fmt.Errorf("unexpected elicitation %q", p.Message)
+			}
+			return &finemcp.ElicitationResult{Action: finemcp.ElicitActionAccept, Content: map[string]any{"proceed": true}}, nil
+		},
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -39,7 +47,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("tools/list: %v", err)
 	}
-	if len(tools.Tools) != 1 || tools.Tools[0].Name != "echo" {
+	if len(tools.Tools) != 2 {
 		log.Fatalf("unexpected tools: %+v", tools.Tools)
 	}
 	for _, region := range []string{"eu-west", "ünïcode", " padded "} {
@@ -54,5 +62,13 @@ func main() {
 		}
 		fmt.Printf("echo(%q) ok\n", region)
 	}
+	res, err := c.CallTool(ctx, finemcp.CallToolParams{Name: "confirm"})
+	if err != nil {
+		log.Fatalf("confirm: %v", err)
+	}
+	if res.IsError || !strings.Contains(fmt.Sprint(res.Content[0]), "confirmed") {
+		log.Fatalf("confirm = %+v", res)
+	}
+	fmt.Println("confirm ok")
 	fmt.Println("OK")
 }
