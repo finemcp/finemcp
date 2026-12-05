@@ -234,6 +234,10 @@ type ListResourceTemplatesResult struct {
 type ReadResourceParams struct {
 	URI  string         `json:"uri"`
 	Meta map[string]any `json:"_meta,omitempty"`
+
+	// InputResponses and RequestState carry the retry of an input_required result.
+	InputResponses map[string]json.RawMessage `json:"inputResponses,omitempty"`
+	RequestState   string                     `json:"requestState,omitempty"`
 }
 
 // ReadResourceResult is the server's response to a "resources/read" request.

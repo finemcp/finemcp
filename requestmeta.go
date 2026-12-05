@@ -196,6 +196,11 @@ func (s *Server) decorateResult(method string, resp *JSONRPCResponse) {
 	}
 	setDefault("resultType", ResultTypeComplete)
 	s.addServerInfoMeta(obj)
+	if string(obj["resultType"]) == `"`+ResultTypeInputRequired+`"` {
+		// Not a final result: nothing to cache.
+		resp.Result = obj
+		return
+	}
 	if cacheableMethods[method] {
 		setDefault("ttlMs", s.cacheTTLMs)
 		setDefault("cacheScope", s.listCacheScope())

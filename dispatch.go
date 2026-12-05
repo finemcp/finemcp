@@ -586,10 +586,25 @@ func (s *Server) handleToolsCall(ctx context.Context, req *JSONRPCRequest) (*JSO
 	// without an unnecessary marshal/unmarshal round-trip.
 	input := []byte(params.Arguments)
 
-	result, err := s.CallTool(ctx, params.Name, input)
+	ctx, err := s.withInputFromParams(ctx, inputParams{params.InputResponses, params.RequestState}, MethodToolsCall, params.Name)
 	if err != nil {
-		// errToolNotFound is a protocol error, not a tool error.
 		return NewErrorResponse(req.ID, ErrCodeInvalidParams, err.Error()), nil
+	}
+	var result *CallToolResult
+	inputResp, err := s.runWithInput(ctx, req.ID, MethodToolsCall, params.Name, func(c context.Context) (cerr error) {
+		result, cerr = s.CallTool(c, params.Name, input)
+		return cerr
+	})
+	if inputResp != nil {
+		return inputResp, nil
+	}
+	if err != nil {
+		if errors.Is(err, errToolNotFound) {
+			// errToolNotFound is a protocol error, not a tool error.
+			return NewErrorResponse(req.ID, ErrCodeInvalidParams, err.Error()), nil
+		}
+		// Collecting client input failed (unsupported, declined transport...).
+		result = NewErrorResult(err.Error())
 	}
 
 	// Attach any response metadata set by the tool handler via SetResponseMeta.
@@ -745,7 +760,18 @@ func (s *Server) handleResourcesRead(ctx context.Context, req *JSONRPCRequest) (
 	// Prepare a response-meta holder so resource handlers can call SetResponseMeta.
 	ctx = withResponseMetaHolder(ctx)
 
-	result, err := s.ReadResource(ctx, params.URI)
+	ctx, err := s.withInputFromParams(ctx, inputParams{params.InputResponses, params.RequestState}, MethodResourcesRead, params.URI)
+	if err != nil {
+		return NewErrorResponse(req.ID, ErrCodeInvalidParams, err.Error()), nil
+	}
+	var result *ReadResourceResult
+	inputResp, err := s.runWithInput(ctx, req.ID, MethodResourcesRead, params.URI, func(c context.Context) (rerr error) {
+		result, rerr = s.ReadResource(c, params.URI)
+		return rerr
+	})
+	if inputResp != nil {
+		return inputResp, nil
+	}
 	if err != nil {
 		if errors.Is(err, errResourceNotFound) {
 			return NewErrorResponse(req.ID, ErrCodeInvalidParams, err.Error()), nil
@@ -861,7 +887,18 @@ func (s *Server) handlePromptsGet(ctx context.Context, req *JSONRPCRequest) (*JS
 	// Prepare a response-meta holder so prompt handlers can call SetResponseMeta.
 	ctx = withResponseMetaHolder(ctx)
 
-	result, err := s.GetPrompt(ctx, params.Name, params.Arguments)
+	ctx, err := s.withInputFromParams(ctx, inputParams{params.InputResponses, params.RequestState}, MethodPromptsGet, params.Name)
+	if err != nil {
+		return NewErrorResponse(req.ID, ErrCodeInvalidParams, err.Error()), nil
+	}
+	var result *GetPromptResult
+	inputResp, err := s.runWithInput(ctx, req.ID, MethodPromptsGet, params.Name, func(c context.Context) (gerr error) {
+		result, gerr = s.GetPrompt(c, params.Name, params.Arguments)
+		return gerr
+	})
+	if inputResp != nil {
+		return inputResp, nil
+	}
 	if err != nil {
 		if errors.Is(err, errPromptNotFound) {
 			return NewErrorResponse(req.ID, ErrCodeInvalidParams, err.Error()), nil

@@ -173,6 +173,17 @@ func setDefaultMeta(meta map[string]any, key string, v any) {
 	}
 }
 
+// inputRequiredError is the not-final result of a call that needs client
+// input. It matches ErrInputRequired so callers that do not handle input
+// still see the sentinel.
+type inputRequiredError struct {
+	requests map[string]finemcp.InputRequest
+	state    string
+}
+
+func (e *inputRequiredError) Error() string { return ErrInputRequired.Error() + ": input_required" }
+func (e *inputRequiredError) Unwrap() error { return ErrInputRequired }
+
 // checkResultType rejects results that are not final. A missing resultType
 // means "complete", which keeps results from pre-2026-07-28 servers working.
 func checkResultType(result any) error {
@@ -184,5 +195,22 @@ func checkResultType(result any) error {
 	if rt == "" || rt == finemcp.ResultTypeComplete {
 		return nil
 	}
-	return fmt.Errorf("%w: resultType=%q", ErrInputRequired, rt)
+	if rt != finemcp.ResultTypeInputRequired {
+		return fmt.Errorf("%w: resultType=%q", ErrInputRequired, rt)
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrInputRequired, err)
+	}
+	var in struct {
+		InputRequests map[string]finemcp.InputRequest `json:"inputRequests"`
+		RequestState  string                          `json:"requestState"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return fmt.Errorf("%w: malformed input_required result: %v", ErrInputRequired, err)
+	}
+	if len(in.InputRequests) == 0 && in.RequestState == "" {
+		return fmt.Errorf("%w: input_required without inputRequests or requestState", ErrInputRequired)
+	}
+	return &inputRequiredError{requests: in.InputRequests, state: in.RequestState}
 }

@@ -52,6 +52,35 @@ func main() {
 			return []byte("done"), nil
 		})
 
+	// confirm needs the user's answer, which a stateless server gets by
+	// returning input_required (MRTR) and a client fulfils with its
+	// elicitation handler.
+	register("confirm", map[string]any{"type": "object"},
+		func(ctx context.Context, _ []byte) ([]byte, error) {
+			ans, ok, err := finemcp.InputResponseFor[finemcp.ElicitationResult](ctx, "ok")
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, finemcp.NeedInputWithState([]byte("asked"), map[string]finemcp.InputRequest{
+					"ok": finemcp.ElicitInput(finemcp.ElicitationParams{
+						Message: "Proceed?",
+						RequestedSchema: map[string]any{
+							"type":       "object",
+							"properties": map[string]any{"proceed": map[string]any{"type": "boolean"}},
+						},
+					}),
+				})
+			}
+			if string(finemcp.RequestState(ctx)) != "asked" {
+				return nil, fmt.Errorf("request state not echoed: %q", finemcp.RequestState(ctx))
+			}
+			if !ans.Accepted() || ans.Content["proceed"] != true {
+				return []byte("declined"), nil
+			}
+			return []byte("confirmed"), nil
+		})
+
 	// version reports the protocol version the request arrived under, so a
 	// client that silently fell back to the handshake is caught.
 	register("version", map[string]any{"type": "object"},
