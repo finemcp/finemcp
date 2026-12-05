@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -269,4 +270,76 @@ func TestTaskExt_LegacyHandlersIgnoreExtensionTasks(t *testing.T) {
 		t.Errorf("legacy List must skip extension tasks, got %v", got)
 	}
 	_ = s
+}
+
+// Many tasks asking for input, polled, answered and cancelled concurrently.
+// Run with -race.
+func TestTaskExt_Concurrent(t *testing.T) {
+	s := extTaskServer(t, TaskPrefer, func(ctx context.Context, _ []byte) ([]byte, error) {
+		ans, ok, _ := InputResponseFor[ElicitationResult](ctx, "k")
+		if !ok {
+			return nil, NeedInput(map[string]InputRequest{"k": confirmElicit()})
+		}
+		return []byte(ans.Action), nil
+	})
+	caps := map[string]any{"elicitation": map[string]any{}, "extensions": map[string]any{ExtensionTasks: map[string]any{}}}
+	answer := map[string]any{"k": map[string]any{"action": "accept", "content": map[string]any{"confirm": true}}}
+
+	const n = 40
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			id := mrtrResult(t, extTaskCall(t, s, context.Background(), "tools/call", caps, map[string]any{"name": "job"}))["taskId"].(string)
+			waitUntil := time.Now().Add(5 * time.Second)
+			for time.Now().Before(waitUntil) {
+				st := mrtrResult(t, extTaskCall(t, s, context.Background(), "tasks/get", caps, map[string]any{"taskId": id}))
+				if st["status"] == "input_required" {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			if i%4 == 0 {
+				extTaskCall(t, s, context.Background(), "tasks/cancel", caps, map[string]any{"taskId": id})
+				return
+			}
+			// Answer twice from two goroutines: the second must be ignored.
+			var inner sync.WaitGroup
+			for j := 0; j < 2; j++ {
+				inner.Add(1)
+				go func() {
+					defer inner.Done()
+					extTaskCall(t, s, context.Background(), "tasks/update", caps, map[string]any{"taskId": id, "inputResponses": answer})
+				}()
+			}
+			inner.Wait()
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				st := mrtrResult(t, extTaskCall(t, s, context.Background(), "tasks/get", caps, map[string]any{"taskId": id}))
+				if st["status"] == "completed" {
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+			t.Errorf("task %d did not complete", i)
+		}(i)
+	}
+	wg.Wait()
+}
+
+func TestTaskExt_StoreLimit(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	s := NewServer("t", "1", WithSupportedVersions(v2026), WithTaskStore(NewTaskStore(WithMaxTasks(2))))
+	tool, _ := NewTool("job", func(context.Context, []byte) ([]byte, error) { <-release; return nil, nil }, WithTask(TaskPrefer))
+	_ = s.RegisterTool(tool)
+	for i := 0; i < 2; i++ {
+		if resp := extTaskCall(t, s, context.Background(), "tools/call", taskCaps, map[string]any{"name": "job"}); resp.Error != nil {
+			t.Fatalf("task %d: %+v", i, resp.Error)
+		}
+	}
+	if resp := extTaskCall(t, s, context.Background(), "tools/call", taskCaps, map[string]any{"name": "job"}); resp.Error == nil {
+		t.Error("a full store must refuse new tasks")
+	}
 }
