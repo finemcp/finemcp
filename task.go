@@ -126,6 +126,7 @@ type internalTask struct {
 	result   *CallToolResult    // set when status == completed
 	ownerID  string             // session that created this task (may be empty for stdio)
 	cancelFn context.CancelFunc // cancels the background goroutine (may be nil)
+	ext      *extTask           // set for tasks of the 2026-07-28 tasks extension
 }
 
 // ── TaskStore ───────────────────────────────────────────────────────
@@ -241,7 +242,7 @@ func (ts *TaskStore) storeCancelFunc(id string, fn context.CancelFunc) {
 func (ts *TaskStore) ownerOf(id string) string {
 	ts.mu.RLock()
 	defer ts.mu.RUnlock()
-	if it, ok := ts.tasks[id]; ok {
+	if it, ok := ts.tasks[id]; ok && it.ext == nil {
 		return it.ownerID
 	}
 	return ""
@@ -253,7 +254,7 @@ func (ts *TaskStore) Get(id string) (*Task, error) {
 	defer ts.mu.RUnlock()
 
 	it, ok := ts.tasks[id]
-	if !ok {
+	if !ok || it.ext != nil {
 		return nil, errTaskNotFound
 	}
 	cp := it.task
@@ -309,7 +310,7 @@ func (ts *TaskStore) Cancel(id string) (*Task, error) {
 	defer ts.mu.Unlock()
 
 	it, ok := ts.tasks[id]
-	if !ok {
+	if !ok || it.ext != nil {
 		return nil, errTaskNotFound
 	}
 	if it.task.Status != TaskStatusWorking {
@@ -335,7 +336,7 @@ func (ts *TaskStore) GetResult(id string) (*CallToolResult, error) {
 	defer ts.mu.RUnlock()
 
 	it, ok := ts.tasks[id]
-	if !ok {
+	if !ok || it.ext != nil {
 		return nil, errTaskNotFound
 	}
 	if it.task.Status != TaskStatusCompleted || it.result == nil {
@@ -367,7 +368,7 @@ func (ts *TaskStore) ListByOwner(ownerID string) []Task {
 
 	result := make([]Task, 0, len(ts.tasks))
 	for _, it := range ts.tasks {
-		if ownerID != "" && it.ownerID != "" && it.ownerID != ownerID {
+		if it.ext != nil || (ownerID != "" && it.ownerID != "" && it.ownerID != ownerID) {
 			continue
 		}
 		result = append(result, it.task)

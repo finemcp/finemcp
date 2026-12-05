@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/finemcp/finemcp"
 	"github.com/finemcp/finemcp/client"
@@ -331,4 +333,57 @@ func TestStreamable_HandshakeClientSendsProtocolVersionHeader(t *testing.T) {
 	if seen["tools/list"] != finemcp.ProtocolVersion {
 		t.Errorf("tools/list sent %q, want %q", seen["tools/list"], finemcp.ProtocolVersion)
 	}
+}
+
+// tasks/get, tasks/update and tasks/cancel route on Mcp-Name = params.taskId.
+func TestStreamable_TasksExtensionOverHTTP(t *testing.T) {
+	s := finemcp.NewServer("test", "1.0",
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion),
+		finemcp.WithTaskStore(finemcp.NewTaskStore()))
+	tool, _ := finemcp.NewTool("job", func(context.Context, []byte) ([]byte, error) {
+		return []byte("over http"), nil
+	}, finemcp.WithTask(finemcp.TaskPrefer))
+	_ = s.RegisterTool(tool)
+	var mu sync.Mutex
+	names := map[string]string{}
+	h := transport.StreamableHandler(s)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		names[r.Header.Get("Mcp-Method")] = r.Header.Get("Mcp-Name")
+		mu.Unlock()
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	c, err := client.New(streamable.New(streamable.Config{URL: ts.URL}), client.Options{
+		ProtocolVersion: statelessVersion, Tasks: true, TaskPollInterval: 5 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.CallTool(context.Background(), finemcp.CallToolParams{Name: "job"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(res.Content[0]); !strings.Contains(got, "over http") {
+		t.Fatalf("result = %v", got)
+	}
+	mu.Lock()
+	taskName := names["tasks/get"]
+	mu.Unlock()
+	if !strings.HasPrefix(taskName, "task-") {
+		t.Errorf("tasks/get Mcp-Name = %q, want the task id", taskName)
+	}
+
+	// A request without Mcp-Name is rejected.
+	body := statelessBody("tasks/get", map[string]any{"taskId": taskName})
+	resp := postStreamable(t, ts.URL, "", body)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("tasks/get without Mcp-Name: status %d, want 400", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
 }

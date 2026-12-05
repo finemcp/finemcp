@@ -100,6 +100,16 @@ type Options struct {
 	// RootsHandler answers roots/list input requests from the server.
 	RootsHandler func(ctx context.Context) (*finemcp.ListRootsResult, error)
 
+	// Tasks declares the tasks extension (MCP 2026-07-28). A server may then
+	// answer tools/call with a task, which CallTool follows to its result
+	// (polling tasks/get, answering input with the handlers above). Use
+	// CallToolAsync to manage the task yourself.
+	Tasks bool
+
+	// TaskPollInterval overrides the server's suggested polling interval when
+	// positive. Intended for tests and latency-sensitive callers.
+	TaskPollInterval time.Duration
+
 	// MaxInputRounds bounds how many times one call is retried with input
 	// responses (multi round-trip requests). Default 8.
 	MaxInputRounds int
@@ -374,6 +384,14 @@ func New(tr Transport, opts Options) (*Client, error) {
 	}
 	if opts.RootsHandler != nil && opts.Capabilities.Roots == nil {
 		opts.Capabilities.Roots = &finemcp.RootsCapability{}
+	}
+	if opts.Tasks {
+		ext := map[string]any{}
+		for k, v := range opts.Capabilities.Extensions {
+			ext[k] = v
+		}
+		ext[finemcp.ExtensionTasks] = map[string]any{}
+		opts.Capabilities.Extensions = ext
 	}
 	if opts.MaxInputRounds <= 0 {
 		opts.MaxInputRounds = 8
@@ -658,13 +676,10 @@ func (c *Client) CallTool(ctx context.Context, params finemcp.CallToolParams) (*
 
 	startTime := time.Now()
 
-	var result finemcp.CallToolResult
-	err := c.retryWithInput(ctx, func(responses map[string]json.RawMessage, state string) error {
-		p := params
-		p.InputResponses, p.RequestState = responses, state
-		result = finemcp.CallToolResult{}
-		return c.callToolWithHeaders(ctx, p, &result)
-	})
+	result, task, err := c.callToolOrTask(ctx, params)
+	if err == nil && task != nil {
+		result, err = c.awaitTask(ctx, task)
+	}
 
 	duration := time.Since(startTime)
 	c.observability.recordRPCMetrics(ctx, method, duration, err)
@@ -675,7 +690,7 @@ func (c *Client) CallTool(ctx context.Context, params finemcp.CallToolParams) (*
 	}
 
 	c.observability.setSpanOK(ctx)
-	return &result, nil
+	return result, nil
 }
 
 // callToolWithHeaders sends tools/call, mirroring x-mcp-header arguments into

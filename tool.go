@@ -21,6 +21,7 @@ type Tool struct {
 	OutputSchema   any              // optional JSON Schema for structuredContent in results
 	Annotations    *ToolAnnotations // optional MCP tool annotations
 	SkipValidation bool             // when true, validation middleware skips this tool
+	TaskMode       TaskMode         // whether 2026-07-28 calls run as tasks (see WithTask)
 
 	paramHeaders []ParamHeader // x-mcp-header declarations, set at registration
 }

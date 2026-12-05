@@ -257,12 +257,29 @@ func (s *Server) handleRequest(ctx context.Context, req *JSONRPCRequest) (resp *
 		// in case future code restructures the flow.
 		return NewResponse(req.ID, struct{}{}), nil
 	case methodTasksGet:
+		if stateless {
+			return s.handleExtTasks(ctx, req), nil
+		}
 		return s.handleTasksGet(ctx, req)
+	case methodTasksUpdate:
+		if stateless {
+			return s.handleExtTasks(ctx, req), nil
+		}
+		return NewErrorResponse(req.ID, ErrCodeMethodNotFound, "method not found: "+req.Method), nil
 	case methodTasksResult:
+		if stateless { // replaced by polling tasks/get
+			return NewErrorResponse(req.ID, ErrCodeMethodNotFound, "method not found: "+req.Method), nil
+		}
 		return s.handleTasksResult(ctx, req)
 	case methodTasksCancel:
+		if stateless {
+			return s.handleExtTasks(ctx, req), nil
+		}
 		return s.handleTasksCancel(ctx, req)
 	case methodTasksList:
+		if stateless { // removed from the extension
+			return NewErrorResponse(req.ID, ErrCodeMethodNotFound, "method not found: "+req.Method), nil
+		}
 		return s.handleTasksList(ctx, req)
 	default:
 		return NewErrorResponse(req.ID, ErrCodeMethodNotFound, "method not found: "+req.Method), nil
@@ -402,10 +419,19 @@ func (s *Server) buildCapabilities(ctx context.Context) ServerCapabilities {
 // handleServerDiscover implements server/discover (MCP 2026-07-28). It is
 // stateless: it needs no prior initialize and changes no server state.
 func (s *Server) handleServerDiscover(ctx context.Context, req *JSONRPCRequest) (*JSONRPCResponse, error) {
+	caps := s.buildCapabilities(ctx)
+	if s.taskStore != nil {
+		// Tasks are an extension under 2026-07-28, not a core capability.
+		caps.Tasks = nil
+		if caps.Extensions == nil {
+			caps.Extensions = map[string]any{}
+		}
+		caps.Extensions[ExtensionTasks] = map[string]any{}
+	}
 	return NewResponse(req.ID, DiscoverResult{
 		ResultType:        ResultTypeComplete,
 		SupportedVersions: append([]string(nil), s.supportedVersions...),
-		Capabilities:      s.buildCapabilities(ctx),
+		Capabilities:      caps,
 		ServerInfo:        s.processInfo(),
 		Instructions:      s.instructions,
 		TTLMs:             s.cacheTTLMs,
@@ -552,6 +578,11 @@ func (s *Server) handleToolsCall(ctx context.Context, req *JSONRPCRequest) (*JSO
 
 	if params.Name == "" {
 		return NewErrorResponse(req.ID, ErrCodeInvalidParams, "tool name must not be empty"), nil
+	}
+
+	// ── Tasks extension (MCP 2026-07-28) ───────────────────────────
+	if resp, handled := s.maybeCreateExtTask(ctx, req, &params); handled {
+		return resp, nil
 	}
 
 	// ── Task-augmented path ────────────────────────────────────────
