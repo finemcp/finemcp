@@ -78,15 +78,23 @@ func (m *mockTransport) Close() error {
 	return nil
 }
 
+// enqueue delivers data to Receive. Sending and closing share m.mu, so a
+// message racing with Close is dropped instead of racing on the channel.
 func (m *mockTransport) enqueue(data []byte) {
-	defer func() { recover() }() // ignore send on closed channel
-	m.incoming <- data
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	select {
+	case m.incoming <- data:
+	default: // buffer full: nobody is reading
+	}
 }
 
 func (m *mockTransport) enqueueJSON(v any) {
 	data, _ := json.Marshal(v)
-	defer func() { recover() }() // ignore send on closed channel
-	m.incoming <- data
+	m.enqueue(data)
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────
