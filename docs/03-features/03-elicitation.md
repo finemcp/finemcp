@@ -11,8 +11,8 @@ Elicitation lets a server prompt the user for input through the client's UI. Thi
 
 ```
 Client → tools/call "delete-file" { path: "/tmp/test.txt" }
-Server → elicitation/create { prompt: "Are you sure?" }     ← to client UI
-Client → shows dialog → user types "yes"                    ← user interaction
+Server → elicitation/create { message, requestedSchema }    ← to client UI
+Client → shows a form → user answers                        ← user interaction
 Server → proceeds with deletion                             ← to client
 ```
 
@@ -29,15 +29,19 @@ tool, _ := finemcp.NewTool("delete-file",
         json.Unmarshal(input, &req)
 
         result, err := s.ElicitUser(ctx, finemcp.ElicitationParams{
-            Prompt:  fmt.Sprintf("Delete %q? Type 'yes' to confirm.", req.Path),
-            Type:    "text",
-            Default: "no",
+            Message: fmt.Sprintf("Delete %q?", req.Path),
+            RequestedSchema: map[string]any{
+                "type": "object",
+                "properties": map[string]any{
+                    "confirm": map[string]any{"type": "boolean", "title": "Confirm"},
+                },
+            },
         })
         if err != nil {
             return nil, fmt.Errorf("elicitation failed: %w", err)
         }
 
-        if result.Cancelled || result.Value != "yes" {
+        if confirmed, _ := result.Content["confirm"].(bool); !result.Accepted() || !confirmed {
             return []byte("Deletion cancelled."), nil
         }
         return []byte(fmt.Sprintf("Deleted %s", req.Path)), nil
@@ -49,18 +53,23 @@ tool, _ := finemcp.NewTool("delete-file",
 
 ## ElicitationParams
 
+The wire format follows the MCP schema.
+
 | Field | Type | Description |
 |-------|------|-------------|
-| `Prompt` | `string` | Message shown to the user |
-| `Type` | `string` | Input type (e.g., `"text"`) |
-| `Default` | `string` | Default value pre-filled |
+| `Mode` | `string` | `"form"` (default) or `"url"` |
+| `Message` | `string` | Text shown to the user |
+| `RequestedSchema` | `map[string]any` | Form mode: a flat JSON Schema object (`type: object` with primitive `properties`) describing the answer |
+| `URL` | `string` | URL mode: the page to open for sensitive, out-of-band interactions |
 
 ## ElicitationResult
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `Value` | `string` | The user's response |
-| `Cancelled` | `bool` | Whether the user dismissed the prompt |
+| `Action` | `string` | `"accept"`, `"decline"` or `"cancel"` (`ElicitActionAccept` etc.) |
+| `Content` | `map[string]any` | The submitted values; present only when the action is `accept` in form mode |
+
+`result.Accepted()` is shorthand for `Action == "accept"`.
 
 ## Client Requirements
 

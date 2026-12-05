@@ -903,7 +903,7 @@ func TestClient_ElicitationHandler(t *testing.T) {
 	c, err := client.New(mt, client.Options{
 		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 		ElicitationHandler: func(_ context.Context, p finemcp.ElicitationParams) (*finemcp.ElicitationResult, error) {
-			return &finemcp.ElicitationResult{Value: "user-input"}, nil
+			return &finemcp.ElicitationResult{Action: finemcp.ElicitActionAccept, Content: map[string]any{"name": "user-input"}}, nil
 		},
 	})
 	if err != nil {

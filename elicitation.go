@@ -11,17 +11,34 @@ const methodElicitationCreate = "elicitation/create"
 
 var errElicitationNotSupported = errors.New("client does not support elicitation")
 
+// Elicitation modes and result actions defined by the MCP specification.
+const (
+	ElicitModeForm = "form"
+	ElicitModeURL  = "url"
+
+	ElicitActionAccept  = "accept"
+	ElicitActionDecline = "decline"
+	ElicitActionCancel  = "cancel"
+)
+
 // ElicitationParams is the server's payload for an "elicitation/create" request
-// sent to the client.
+// sent to the client. It follows the MCP schema: form mode (the default)
+// collects structured input described by RequestedSchema; URL mode sends the
+// user to an external URL for sensitive out-of-band interactions.
 type ElicitationParams struct {
-	// Prompt is the message to display to the user.
-	Prompt string `json:"prompt"`
+	// Mode is "form" (default when empty) or "url".
+	Mode string `json:"mode,omitempty"`
 
-	// Type indicates the expected response type: "text", "secret", "file", etc.
-	Type string `json:"type,omitempty"`
+	// Message is the text shown to the user.
+	Message string `json:"message"`
 
-	// Default is an optional default value to present to the user.
-	Default string `json:"default,omitempty"`
+	// RequestedSchema describes the expected response in form mode: a flat JSON
+	// Schema object whose properties are primitive types (string, number,
+	// integer, boolean, or an enum / array of strings).
+	RequestedSchema map[string]any `json:"requestedSchema,omitempty"`
+
+	// URL is the page to open in URL mode.
+	URL string `json:"url,omitempty"`
 
 	// Meta holds MCP request metadata such as a progress token.
 	Meta map[string]any `json:"_meta,omitempty"`
@@ -29,11 +46,44 @@ type ElicitationParams struct {
 
 // ElicitationResult is the client's response to an "elicitation/create" request.
 type ElicitationResult struct {
-	// Value is the user's input.
-	Value string `json:"value"`
+	// Action is "accept", "decline" or "cancel".
+	Action string `json:"action"`
 
-	// Cancelled indicates whether the user cancelled the prompt.
-	Cancelled bool `json:"cancelled,omitempty"`
+	// Content holds the submitted form values, present only when Action is
+	// "accept" in form mode.
+	Content map[string]any `json:"content,omitempty"`
+
+	// Meta holds MCP result metadata.
+	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+// Accepted reports whether the user submitted the form or consented.
+func (r *ElicitationResult) Accepted() bool { return r != nil && r.Action == ElicitActionAccept }
+
+// validate checks the params against the schema's rules for the chosen mode.
+func (p ElicitationParams) validate() error {
+	if p.Message == "" {
+		return errors.New("message must not be empty")
+	}
+	switch p.Mode {
+	case "", ElicitModeForm:
+		if len(p.RequestedSchema) == 0 {
+			return errors.New("requestedSchema is required in form mode")
+		}
+		if t, _ := p.RequestedSchema["type"].(string); t != "object" {
+			return errors.New(`requestedSchema must have "type": "object"`)
+		}
+		if _, ok := p.RequestedSchema["properties"].(map[string]any); !ok {
+			return errors.New("requestedSchema must define properties")
+		}
+	case ElicitModeURL:
+		if p.URL == "" {
+			return errors.New("url is required in url mode")
+		}
+	default:
+		return fmt.Errorf("unknown elicitation mode %q", p.Mode)
+	}
+	return nil
 }
 
 // ElicitUser sends an elicitation/create request to the client and blocks
@@ -73,8 +123,8 @@ func (s *Server) ElicitUser(ctx context.Context, params ElicitationParams) (*Eli
 	}
 
 	// Validate params
-	if params.Prompt == "" {
-		return nil, errors.New("prompt must not be empty")
+	if err := params.validate(); err != nil {
+		return nil, err
 	}
 
 	resp, err := sender(ctx, methodElicitationCreate, params)
