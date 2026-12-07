@@ -803,6 +803,8 @@ func TestStreamable_OriginValidator_NoOriginHeader(t *testing.T) {
 	}
 }
 
+var limitedClient = &http.Client{Transport: &http.Transport{MaxConnsPerHost: 4}}
+
 func TestStreamable_ConcurrentDELETEAndPOST(t *testing.T) {
 	t.Parallel()
 	ts, _ := newStreamableServer(t)
@@ -825,7 +827,21 @@ func TestStreamable_ConcurrentDELETEAndPOST(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			body := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/list"}`, id)
-			r := postStreamable(t, ts.URL, sessionID, body)
+			req, err := http.NewRequest(http.MethodPost, ts.URL, strings.NewReader(body))
+			if err != nil {
+				t.Errorf("new request: %v", err)
+				return
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Mcp-Session-Id", sessionID)
+			// A capped client reuses connections; opening one per request
+			// exhausts ephemeral ports on busy Windows runners.
+			r, err := limitedClient.Do(req)
+			if err != nil {
+				t.Errorf("concurrent POST: %v", err)
+				return
+			}
 			r.Body.Close()
 			// Either 200 (success) or 404 (session gone) is acceptable.
 			if r.StatusCode != http.StatusOK && r.StatusCode != http.StatusNotFound {

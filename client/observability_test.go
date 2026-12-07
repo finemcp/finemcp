@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/finemcp/finemcp"
 	"github.com/finemcp/finemcp/client"
@@ -203,20 +204,23 @@ func TestObservability_ErrorRecording(t *testing.T) {
 
 	mt := newMockTransport()
 
-	// Manually respond to initialize, then send error for tools/list
+	// Manually respond to initialize, then send error for tools/list. Each
+	// sent message is answered once; the loop sleeps so it cannot starve the
+	// client on slow runners.
 	go func() {
-		for {
+		for next := 0; ; {
 			mt.mu.Lock()
 			count := len(mt.sent)
 			mt.mu.Unlock()
 
-			if count == 0 {
+			if next >= count {
+				time.Sleep(time.Millisecond)
 				continue
 			}
 
-			for i := 0; i < count; i++ {
+			for ; next < count; next++ {
 				mt.mu.Lock()
-				data := mt.sent[i]
+				data := mt.sent[next]
 				mt.mu.Unlock()
 
 				var msg struct {
