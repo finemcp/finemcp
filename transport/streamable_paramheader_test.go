@@ -207,7 +207,7 @@ func TestStreamable_ProtocolVersionHeader(t *testing.T) {
 	}{
 		"matching": {statelessVersion, http.StatusOK},
 		"absent":   {"", http.StatusOK},
-		"mismatch": {finemcp.ProtocolVersion, http.StatusBadRequest},
+		"mismatch": {finemcp.HandshakeProtocolVersion, http.StatusBadRequest},
 	} {
 		resp, out := postWithHeaders(t, ts.URL, body, base(tc.version))
 		if resp.StatusCode != tc.status {

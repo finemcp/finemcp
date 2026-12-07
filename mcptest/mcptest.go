@@ -22,13 +22,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/finemcp/finemcp"
 )
 
-const protocolVersion = finemcp.ProtocolVersion
+const protocolVersion = finemcp.HandshakeProtocolVersion
 
 // StatelessProtocolVersion is the first MCP version without the initialize
 // handshake (per-request _meta, server/discover).
@@ -70,12 +71,16 @@ func WithServerOption(opt finemcp.ServerOption) Option {
 	return func(c *serverConfig) { c.serverOpts = append(c.serverOpts, opt) }
 }
 
-// WithStateless makes the server accept MCP 2026-07-28 (stateless) requests,
-// in addition to the default versions. Use [Server.StatelessCall] and
-// [Server.Discover] to exercise it.
+// WithStateless makes sure the server accepts MCP 2026-07-28 (stateless)
+// requests in addition to the older versions, even if the default list of
+// the finemcp release in use does not include it. Use [Server.StatelessCall]
+// and [Server.Discover] to exercise it.
 func WithStateless() Option {
-	return WithServerOption(finemcp.WithSupportedVersions(
-		append([]string{StatelessProtocolVersion}, finemcp.DefaultSupportedVersions()...)...))
+	versions := finemcp.DefaultSupportedVersions()
+	if !slices.Contains(versions, StatelessProtocolVersion) {
+		versions = append([]string{StatelessProtocolVersion}, versions...)
+	}
+	return WithServerOption(finemcp.WithSupportedVersions(versions...))
 }
 
 // WithProtocolVersion makes the request helpers (CallTool, ListTools, ...)

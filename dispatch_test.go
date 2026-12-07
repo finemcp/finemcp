@@ -95,7 +95,7 @@ func TestHandleMessage_Initialize(t *testing.T) {
 	s := NewServer("finemcp", "0.1.0")
 
 	data := jsonrpcReq(1, "initialize", map[string]any{
-		"protocolVersion": ProtocolVersion,
+		"protocolVersion": HandshakeProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "testclient", "version": "0.1"},
 	})
@@ -119,8 +119,8 @@ func TestHandleMessage_Initialize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if result.ProtocolVersion != ProtocolVersion {
-		t.Errorf("protocolVersion = %q, want %q", result.ProtocolVersion, ProtocolVersion)
+	if result.ProtocolVersion != HandshakeProtocolVersion {
+		t.Errorf("protocolVersion = %q, want %q", result.ProtocolVersion, HandshakeProtocolVersion)
 	}
 	if result.ServerInfo.Name != "finemcp" {
 		t.Errorf("serverInfo.name = %q, want %q", result.ServerInfo.Name, "finemcp")

@@ -68,4 +68,4 @@ curl -X POST http://localhost:8080 -H "Content-Type: application/json" -d '{
 
 ## Protocol Version
 
-finemcp implements MCP protocol version **2025-11-25** with backwards compatibility for `2025-06-18`, `2025-03-26` and `2024-11-05`, and supports the stateless protocol **2026-07-28** as an opt-in (see [Migration](/docs/migration/stateless-protocol/)).
+finemcp implements MCP protocol version **2026-07-28** (stateless) with backwards compatibility for `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05` (see [Migration](/docs/migration/stateless-protocol/)).

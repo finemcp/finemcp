@@ -68,12 +68,19 @@ func (s *aggMockServer) startResponder() {
 				}
 
 				switch msg.Method {
+				case "server/discover":
+					s.transport.enqueueJSON(finemcp.JSONRPCResponse{
+						JSONRPC: "2.0",
+						ID:      msg.ID,
+						Error:   &finemcp.JSONRPCError{Code: -32601, Message: "method not found"},
+					})
+
 				case "initialize":
 					s.transport.enqueueJSON(finemcp.JSONRPCResponse{
 						JSONRPC: "2.0",
 						ID:      msg.ID,
 						Result: finemcp.InitializeResult{
-							ProtocolVersion: finemcp.ProtocolVersion,
+							ProtocolVersion: finemcp.HandshakeProtocolVersion,
 							ServerInfo:      finemcp.ProcessInfo{Name: "mock", Version: "1.0"},
 						},
 					})
@@ -165,10 +172,10 @@ func buildAggregator(t *testing.T) (*client.Aggregator, *aggMockServer, *aggMock
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if err := agg.AddServer(ctx, "alpha", alpha.transport, client.Options{}); err != nil {
+	if err := agg.AddServer(ctx, "alpha", alpha.transport, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion}); err != nil {
 		t.Fatalf("AddServer alpha: %v", err)
 	}
-	if err := agg.AddServer(ctx, "beta", beta.transport, client.Options{}); err != nil {
+	if err := agg.AddServer(ctx, "beta", beta.transport, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion}); err != nil {
 		t.Fatalf("AddServer beta: %v", err)
 	}
 
@@ -210,7 +217,7 @@ func TestAggregator_DuplicateServerID(t *testing.T) {
 
 	// Try to add alpha again with a fresh mock transport.
 	extra := newAggMockServer(nil, nil, nil)
-	err := agg.AddServer(ctx, "alpha", extra.transport, client.Options{})
+	err := agg.AddServer(ctx, "alpha", extra.transport, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	_ = alpha // avoid unused warning
 	if !errors.Is(err, client.ErrServerExists) {
 		t.Errorf("expected ErrServerExists, got: %v", err)
@@ -224,10 +231,10 @@ func TestAggregator_InvalidServerID(t *testing.T) {
 	ctx := context.Background()
 	mt := newMockTransport()
 
-	if err := agg.AddServer(ctx, "", mt, client.Options{}); err == nil {
+	if err := agg.AddServer(ctx, "", mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion}); err == nil {
 		t.Error("expected error for empty server ID")
 	}
-	if err := agg.AddServer(ctx, "has.dot", mt, client.Options{}); err == nil {
+	if err := agg.AddServer(ctx, "has.dot", mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion}); err == nil {
 		t.Error("expected error for server ID containing '.'")
 	}
 }
@@ -490,7 +497,7 @@ func TestAggregator_ToolCaching(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if err := agg.AddServer(ctx, "alpha", alpha.transport, client.Options{}); err != nil {
+	if err := agg.AddServer(ctx, "alpha", alpha.transport, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion}); err != nil {
 		t.Fatalf("AddServer: %v", err)
 	}
 
@@ -556,7 +563,7 @@ func TestAggregator_HotSwap(t *testing.T) {
 		[]finemcp.ToolInfo{{Name: "analyze"}},
 		nil, nil,
 	)
-	if err := agg.AddServer(ctx, "gamma", gamma.transport, client.Options{}); err != nil {
+	if err := agg.AddServer(ctx, "gamma", gamma.transport, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion}); err != nil {
 		t.Fatalf("AddServer gamma: %v", err)
 	}
 

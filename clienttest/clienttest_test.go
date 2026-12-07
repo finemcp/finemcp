@@ -14,6 +14,8 @@ func newClient(t *testing.T, m *MockServer) *client.Client {
 	t.Helper()
 	c, err := client.New(m.AsTransport(), client.Options{
 		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		// The mock server speaks the initialize handshake.
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
 	})
 	if err != nil {
 		t.Fatalf("new client: %v", err)

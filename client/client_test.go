@@ -324,7 +324,8 @@ func initClient(t *testing.T) (*client.Client, *mockTransport) {
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -343,7 +344,7 @@ func initClient(t *testing.T) (*client.Client, *mockTransport) {
 // ── Tests ─────────────────────────────────────────────────────────────
 
 func TestClient_New_NilTransport(t *testing.T) {
-	_, err := client.New(nil, client.Options{})
+	_, err := client.New(nil, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	if err == nil {
 		t.Fatal("expected error for nil transport")
 	}
@@ -353,7 +354,7 @@ func TestClient_RequireInit_BeforeInitialize(t *testing.T) {
 	// Calling any method that requires initialization before Initialize
 	// must return ErrNotInitialized.
 	mt := newMockTransport()
-	c, err := client.New(mt, client.Options{})
+	c, err := client.New(mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +369,7 @@ func TestClient_RequireInit_BeforeInitialize(t *testing.T) {
 
 func TestClient_New_DefaultsClientInfo(t *testing.T) {
 	mt := newMockTransport()
-	c, err := client.New(mt, client.Options{})
+	c, err := client.New(mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +611,7 @@ func TestClient_ListTasks(t *testing.T) {
 
 func TestClient_NotInitialized(t *testing.T) {
 	mt := newMockTransport()
-	c, err := client.New(mt, client.Options{})
+	c, err := client.New(mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +639,8 @@ func TestClient_NotificationCallback(t *testing.T) {
 
 	var gotProgress atomic.Bool
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 		OnProgress: func(p finemcp.ProgressParams) {
 			gotProgress.Store(true)
 		},
@@ -674,7 +676,8 @@ func TestClient_ServerInitiatedPing(t *testing.T) {
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -720,7 +723,8 @@ func TestClient_ServerError(t *testing.T) {
 	mt := newMockTransport()
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -828,7 +832,8 @@ func TestClient_SamplingHandler(t *testing.T) {
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 		SamplingHandler: func(_ context.Context, p finemcp.CreateMessageParams) (*finemcp.CreateMessageResult, error) {
 			content, _ := json.Marshal(map[string]any{"type": "text", "text": "sampled response"})
 			return &finemcp.CreateMessageResult{
@@ -909,7 +914,8 @@ func TestClient_ElicitationHandler(t *testing.T) {
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 		ElicitationHandler: func(_ context.Context, p finemcp.ElicitationParams) (*finemcp.ElicitationResult, error) {
 			return &finemcp.ElicitationResult{Action: finemcp.ElicitActionAccept, Content: map[string]any{"name": "user-input"}}, nil
 		},
@@ -967,7 +973,8 @@ func TestClient_ServerRequestContextCancellation(t *testing.T) {
 	handlerCtx := make(chan context.Context, 1)
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 		SamplingHandler: func(ctx context.Context, p finemcp.CreateMessageParams) (*finemcp.CreateMessageResult, error) {
 			handlerCtx <- ctx
 			content, _ := json.Marshal(map[string]any{"type": "text", "text": "ok"})
@@ -1023,7 +1030,8 @@ func TestClient_ServerRequestConcurrencyLimit(t *testing.T) {
 	const limit = 2
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 		SamplingHandler: func(ctx context.Context, p finemcp.CreateMessageParams) (*finemcp.CreateMessageResult, error) {
 			cur := concurrent.Add(1)
 			for {
@@ -1102,7 +1110,8 @@ func TestClient_SamplingHandlerNoHandler(t *testing.T) {
 
 	// No SamplingHandler set — should reject with method not found.
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1155,7 +1164,8 @@ func TestClient_UnknownServerMethod(t *testing.T) {
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "0.1"},
 	})
 	if err != nil {
 		t.Fatal(err)

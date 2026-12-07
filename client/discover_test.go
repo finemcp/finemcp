@@ -25,6 +25,7 @@ type inprocTransport struct {
 	dropListen bool
 	failListen bool
 	hook       func(method string) (result any, rpcErr *finemcp.JSONRPCError, handled bool)
+	initParams json.RawMessage // params of the last initialize request
 
 	mu   sync.Mutex
 	sent []json.RawMessage
@@ -57,6 +58,9 @@ func (tr *inprocTransport) Send(ctx context.Context, data []byte) error {
 	var req finemcp.JSONRPCRequest
 	if err := json.Unmarshal(data, &req); err != nil {
 		return err
+	}
+	if req.Method == finemcp.MethodInitialize {
+		tr.initParams = req.Params
 	}
 	if req.Method == finemcp.MethodSubscriptionsListen && !req.IsNotification() && tr.dropListen {
 		return nil
@@ -252,8 +256,8 @@ func TestStatelessClient_FallsBackWhenDiscoverMissing(t *testing.T) {
 	if _, err := c.Initialize(context.Background()); err != nil {
 		t.Fatalf("Initialize: %v", err)
 	}
-	if c.NegotiatedVersion() != finemcp.ProtocolVersion {
-		t.Errorf("negotiated %q, want %q", c.NegotiatedVersion(), finemcp.ProtocolVersion)
+	if c.NegotiatedVersion() != finemcp.HandshakeProtocolVersion {
+		t.Errorf("negotiated %q, want %q", c.NegotiatedVersion(), finemcp.HandshakeProtocolVersion)
 	}
 	if !has(tr.methods(), "initialize") {
 		t.Errorf("expected handshake fallback, sent %v", tr.methods())
@@ -298,7 +302,7 @@ func TestStatelessClient_InputRequiredResult(t *testing.T) {
 
 func TestClient_HandshakeVersionUnchanged(t *testing.T) {
 	tr := newInproc(finemcp.NewServer("srv", "1"))
-	c, err := client.New(tr, client.Options{})
+	c, err := client.New(tr, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,13 +311,13 @@ func TestClient_HandshakeVersionUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if has(tr.methods(), "server/discover") {
-		t.Error("default client must keep using the handshake")
+		t.Error("a client pinned to a handshake version must not discover")
 	}
 	if err := c.Ping(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if !has(tr.methods(), "ping") {
-		t.Error("default client should still send ping")
+		t.Error("handshake client should still send ping")
 	}
 }
 
@@ -571,5 +575,51 @@ func TestStatelessClient_ListToolsDropsInvalidAndPrunes(t *testing.T) {
 	tools = nil
 	if res, err = c.ListTools(ctx, finemcp.ListParams{}); err != nil || len(res.Tools) != 0 {
 		t.Fatalf("tools = %+v, err %v", res.Tools, err)
+	}
+}
+
+// A default client speaks 2026-07-28: it discovers instead of initializing.
+func TestClient_DefaultUsesStatelessProtocol(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("srv", "1"))
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if c.NegotiatedVersion() != v2026 {
+		t.Errorf("negotiated %q, want %q", c.NegotiatedVersion(), v2026)
+	}
+	if has(tr.methods(), "initialize") {
+		t.Errorf("default client must not run the handshake against a stateless server, sent %v", tr.methods())
+	}
+}
+
+// Against a server without server/discover the fallback asks for the newest
+// handshake version, never the stateless one.
+func TestClient_FallbackInitializeAsksForHandshakeVersion(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("old", "1"))
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		if method == "server/discover" {
+			return nil, &finemcp.JSONRPCError{Code: finemcp.ErrCodeMethodNotFound, Message: "method not found"}, true
+		}
+		return nil, nil, false
+	}
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var p finemcp.InitializeParams
+	if err := json.Unmarshal(tr.initParams, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.ProtocolVersion != finemcp.HandshakeProtocolVersion {
+		t.Errorf("initialize asked for %q, want %q", p.ProtocolVersion, finemcp.HandshakeProtocolVersion)
 	}
 }

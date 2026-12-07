@@ -464,7 +464,8 @@ func TestClient_ListenNeedsStatelessVersion(t *testing.T) {
 	s := finemcp.NewServer("test", "1.0")
 	ts := httptest.NewServer(transport.StreamableHandler(s))
 	t.Cleanup(ts.Close)
-	c, _ := client.New(streamable.New(streamable.Config{URL: ts.URL}), client.Options{})
+	c, _ := client.New(streamable.New(streamable.Config{URL: ts.URL}),
+		client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	t.Cleanup(func() { _ = c.Close() })
 	if _, err := c.Initialize(context.Background()); err != nil {
 		t.Fatal(err)

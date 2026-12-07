@@ -27,6 +27,7 @@ func newRetryClient(t *testing.T, maxRetries int, enableIdempotency bool) (*clie
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
+		ProtocolVersion:   finemcp.HandshakeProtocolVersion,
 		MaxRetries:        maxRetries,
 		EnableIdempotency: enableIdempotency,
 	})
@@ -146,7 +147,8 @@ func TestRetry_RetriesOnRetryableCode(t *testing.T) {
 	autoResponderWithErrors(t, mt, "tools/list", 2, 500)
 
 	c, err := client.New(mt, client.Options{
-		MaxRetries: 3,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		MaxRetries:      3,
 		// Use minimal delay for test speed.
 	})
 	if err != nil {
@@ -181,7 +183,7 @@ func TestRetry_DoesNotRetryNonRetryableCode(t *testing.T) {
 	// Fail every request with 400 (not in the default retryable list).
 	autoResponderWithErrors(t, mt, "tools/list", 100, 400)
 
-	c, err := client.New(mt, client.Options{MaxRetries: 3})
+	c, err := client.New(mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion, MaxRetries: 3})
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
@@ -212,7 +214,7 @@ func TestRetry_MaxRetriesExceeded(t *testing.T) {
 	// Always fail with 503 (retryable).
 	autoResponderWithErrors(t, mt, "tools/list", 100, 503)
 
-	c, err := client.New(mt, client.Options{MaxRetries: 2})
+	c, err := client.New(mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion, MaxRetries: 2})
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
@@ -246,6 +248,7 @@ func TestRetry_CustomRetryableErrors(t *testing.T) {
 	autoResponderWithErrors(t, mt, "tools/list", 1, 429)
 
 	c, err := client.New(mt, client.Options{
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
 		MaxRetries:      3,
 		RetryableErrors: []int{429}, // only retry on 429
 	})
@@ -281,7 +284,7 @@ func TestRetry_ContextCancelledDuringBackoff(t *testing.T) {
 	// Always fail with retryable error — we want to hit backoff.
 	autoResponderWithErrors(t, mt, "tools/list", 100, 503)
 
-	c, err := client.New(mt, client.Options{MaxRetries: 10})
+	c, err := client.New(mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion, MaxRetries: 10})
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
@@ -314,6 +317,7 @@ func TestRetry_IdempotencyKeyInjected(t *testing.T) {
 	autoResponderWithErrors(t, mt, "tools/list", 1, 503)
 
 	c, err := client.New(mt, client.Options{
+		ProtocolVersion:   finemcp.HandshakeProtocolVersion,
 		MaxRetries:        3,
 		EnableIdempotency: true,
 	})
@@ -372,6 +376,7 @@ func TestRetry_IdempotencyKeyUnique(t *testing.T) {
 	mt2 := newMockTransport()
 	autoResponder(t, mt2)
 	c2, err := client.New(mt2, client.Options{
+		ProtocolVersion:   finemcp.HandshakeProtocolVersion,
 		MaxRetries:        1,
 		EnableIdempotency: true,
 	})
@@ -425,7 +430,7 @@ func TestRetry_NoRetryWhenDisabled(t *testing.T) {
 	mt := newMockTransport()
 	autoResponderWithErrors(t, mt, "tools/list", 100, 503)
 
-	c, err := client.New(mt, client.Options{MaxRetries: 0})
+	c, err := client.New(mt, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion, MaxRetries: 0})
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}

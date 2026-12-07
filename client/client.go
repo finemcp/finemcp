@@ -517,9 +517,15 @@ func (c *Client) Initialize(ctx context.Context) (*finemcp.InitializeResult, err
 		}
 	}
 
-	// Send initialize request.
+	// Send initialize request. The handshake cannot negotiate a stateless
+	// version, so a client that wanted one asks for the newest handshake
+	// version instead.
+	initVersion := c.opts.ProtocolVersion
+	if finemcp.IsStatelessVersion(initVersion) {
+		initVersion = finemcp.HandshakeProtocolVersion
+	}
 	params := finemcp.InitializeParams{
-		ProtocolVersion: c.opts.ProtocolVersion,
+		ProtocolVersion: initVersion,
 		Capabilities:    c.opts.Capabilities,
 		ClientInfo:      c.opts.ClientInfo,
 	}

@@ -8,11 +8,17 @@ import "encoding/json"
 // requested version is not in the server's supported set.
 // Must always equal defaultSupportedVersions[0]; the init() guard below
 // panics at program start if they drift.
-const ProtocolVersion = "2025-11-25"
+const ProtocolVersion = "2026-07-28"
+
+// HandshakeProtocolVersion is the latest protocol version that uses the
+// initialize handshake. Clients and servers fall back to it when the peer
+// does not speak the stateless protocol (MCP 2026-07-28).
+const HandshakeProtocolVersion = "2025-11-25"
 
 // defaultSupportedVersions is the canonical list of supported protocol
 // versions, ordered from latest (preferred) to oldest.
 var defaultSupportedVersions = []string{
+	"2026-07-28",
 	"2025-11-25",
 	"2025-06-18",
 	"2025-03-26",

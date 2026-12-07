@@ -24,7 +24,7 @@
 
 FineMCP is a **production-grade Go framework** for building MCP servers **and clients**. It goes beyond protocol plumbing: it provides 16 production middleware, typed tool handlers with automatic JSON Schema generation, streaming responses, client resilience patterns (circuit breaker, load balancer, retry), OpenTelemetry observability, and a zero-network test harness — capabilities that no other MCP implementation offers in any language.
 
-**MCP Spec**: `2025-11-25` with backward compatibility for `2025-06-18`, `2025-03-26`, and `2024-11-05`.
+**MCP Spec**: `2026-07-28` (stateless) with backward compatibility for `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`.
 
 ---
 
@@ -72,7 +72,7 @@ Go's package system ensures you **only compile what you import**. A server-only 
 | **CLI tools** | ✅ repl, call, inspect | ❌ | ❌ | ❌ |
 | **Zero-network test harness** | ✅ | ❌ | ❌ | ❌ |
 | **Typed handlers + auto schema** | ✅ | ✅ | ✅ | ✅ |
-| **MCP spec 2025-11-25** | ✅ | ✅ | ⚠️ partial | ✅ |
+| **MCP spec 2026-07-28 + 2025-11-25** | ✅ | ✅ | ⚠️ partial | ✅ |
 
 ---
 
@@ -601,16 +601,17 @@ go test -bench=. -benchmem -run='^$' ./client/...
 
 ## MCP Spec Roadmap
 
-FineMCP targets **MCP spec `2025-11-25`** — the current stable release. As the spec evolves we track changes here:
+FineMCP targets **MCP spec `2026-07-28`**, the stateless revision, and keeps the handshake-based versions working. As the spec evolves we track changes here:
 
 | Spec version | Status | Notes |
 |---|---|---|
 | `2024-11-05` | ✅ Supported | Legacy compat |
 | `2025-03-26` | ✅ Supported | |
 | `2025-06-18` | ✅ Supported | |
-| `2025-11-25` | ✅ **Current** | Full compliance |
+| `2025-11-25` | ✅ Supported | Last handshake version; the fallback |
+| `2026-07-28` | ✅ **Current** | Stateless requests, `server/discover`, MRTR, tasks extension, `subscriptions/listen`. See the [migration guide](https://finemcp.dev/docs/migration/stateless-protocol/) |
 
-Protocol negotiation is handled automatically — the server advertises the highest version it supports and downgrades gracefully when a client requests an older version.
+Version selection is automatic. A client of the stateless protocol discovers the server and falls back to the `initialize` handshake when the server does not support it; the server answers a handshake client with the newest handshake version it shares.
 
 ---
 

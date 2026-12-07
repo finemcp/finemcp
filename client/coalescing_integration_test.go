@@ -17,6 +17,7 @@ func TestClient_RequestCoalescing_ListToolsSharesWireRequest(t *testing.T) {
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
+		ProtocolVersion:   finemcp.HandshakeProtocolVersion,
 		ClientInfo:        finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
 		RequestCoalescing: true,
 		CoalescingWindow:  250 * time.Millisecond, // callers start late on slow runners
@@ -55,6 +56,7 @@ func TestClient_RequestCoalescing_DoesNotCoalesceCallTool(t *testing.T) {
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
+		ProtocolVersion:   finemcp.HandshakeProtocolVersion,
 		ClientInfo:        finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
 		RequestCoalescing: true,
 		CoalescingWindow:  5 * time.Millisecond,
@@ -97,6 +99,7 @@ func TestClient_RequestCoalescing_PreservesTraceContext(t *testing.T) {
 	autoResponder(t, mt)
 
 	c, err := client.New(mt, client.Options{
+		ProtocolVersion:   finemcp.HandshakeProtocolVersion,
 		ClientInfo:        finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
 		RequestCoalescing: true,
 		CoalescingWindow:  5 * time.Millisecond,

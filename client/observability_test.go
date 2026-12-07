@@ -22,7 +22,8 @@ func TestObservability_Disabled(t *testing.T) {
 
 	// Create client WITHOUT observability providers
 	c, err := client.New(mt, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
 	})
 	require.NoError(t, err)
 
@@ -53,8 +54,9 @@ func TestObservability_Tracing(t *testing.T) {
 
 	// Create client with tracing
 	c, err := client.New(mt, client.Options{
-		ClientInfo:     finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
-		TracerProvider: tracerProvider,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
+		TracerProvider:  tracerProvider,
 	})
 	require.NoError(t, err)
 
@@ -104,8 +106,9 @@ func TestObservability_Metrics(t *testing.T) {
 
 	// Create client with metrics
 	c, err := client.New(mt, client.Options{
-		ClientInfo:    finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
-		MeterProvider: meterProvider,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
+		MeterProvider:   meterProvider,
 	})
 	require.NoError(t, err)
 
@@ -159,9 +162,10 @@ func TestObservability_BothTracingAndMetrics(t *testing.T) {
 
 	// Create client with both providers
 	c, err := client.New(mt, client.Options{
-		ClientInfo:     finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
-		TracerProvider: tracerProvider,
-		MeterProvider:  meterProvider,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
+		TracerProvider:  tracerProvider,
+		MeterProvider:   meterProvider,
 	})
 	require.NoError(t, err)
 
@@ -254,9 +258,10 @@ func TestObservability_ErrorRecording(t *testing.T) {
 	}()
 
 	c, err := client.New(mt, client.Options{
-		ClientInfo:     finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
-		TracerProvider: tracerProvider,
-		MeterProvider:  meterProvider,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
+		TracerProvider:  tracerProvider,
+		MeterProvider:   meterProvider,
 	})
 	require.NoError(t, err)
 

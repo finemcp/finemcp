@@ -222,7 +222,8 @@ func extractStreamToken(t *testing.T, mt *mockTransport) string {
 // notifications; all content arrives in the final result.
 func TestCallToolStreaming_NonStreamingServer(t *testing.T) {
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 	})
 	defer c.Close()
 
@@ -263,7 +264,8 @@ func TestCallToolStreaming_NonStreamingServer(t *testing.T) {
 // the final result's content is appended afterward.
 func TestCallToolStreaming_StreamingServer(t *testing.T) {
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 	})
 	defer c.Close()
 
@@ -326,7 +328,8 @@ func TestCallToolStreaming_StreamingServer(t *testing.T) {
 // is propagated through errCh and the content channel is closed cleanly.
 func TestCallToolStreaming_ServerError(t *testing.T) {
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 	})
 	defer c.Close()
 
@@ -367,7 +370,8 @@ errCheck:
 // context mid-stream closes both channels without leaking goroutines.
 func TestCallToolStreaming_ContextCancellation(t *testing.T) {
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 	})
 	defer c.Close()
 
@@ -409,7 +413,8 @@ func TestCallToolStreaming_ContextCancellation(t *testing.T) {
 // streaming calls do not cross-contaminate each other's content channels.
 func TestCallToolStreaming_ConcurrentCalls(t *testing.T) {
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 	})
 	defer c.Close()
 
@@ -519,7 +524,8 @@ func TestCallToolStreaming_OnProgressStillFires(t *testing.T) {
 	var progressCount atomic.Int32
 
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 		OnProgress: func(_ finemcp.ProgressParams) {
 			progressCount.Add(1)
 		},
@@ -562,7 +568,8 @@ func TestCallToolStreaming_OnProgressStillFires(t *testing.T) {
 // content is handled cleanly: contentCh is closed without any blocks.
 func TestCallToolStreaming_EmptyResult(t *testing.T) {
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 	})
 	defer c.Close()
 
@@ -588,7 +595,8 @@ func TestCallToolStreaming_EmptyResult(t *testing.T) {
 // delivers both streaming content and the final CallToolResult.
 func TestCallToolStreamingWithResult(t *testing.T) {
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 	})
 	defer c.Close()
 
@@ -650,7 +658,8 @@ func TestCallToolStreaming_MultipleProgressWithNoContent(t *testing.T) {
 	var progressCount atomic.Int32
 
 	c, mt := mustInitStreaming(t, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test", Version: "1.0"},
 		OnProgress: func(_ finemcp.ProgressParams) {
 			progressCount.Add(1)
 		},

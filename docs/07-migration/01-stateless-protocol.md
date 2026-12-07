@@ -11,24 +11,23 @@ MCP 2026-07-28 removes the `initialize` handshake. Every request carries what th
 
 | Version | Style | Status in finemcp |
 |---------|-------|-------------------|
-| 2026-07-28 | Stateless: per-request `_meta`, `server/discover` | Opt-in with `WithSupportedVersions`; becomes the default in v0.2.0 |
-| 2025-11-25 | Handshake (`initialize`) | Default today, kept as a fallback |
+| 2026-07-28 | Stateless: per-request `_meta`, `server/discover` | Default and preferred |
+| 2025-11-25 | Handshake (`initialize`) | Supported; `finemcp.HandshakeProtocolVersion`, the newest handshake version |
 | 2025-06-18, 2025-03-26, 2024-11-05 | Handshake | Still accepted |
 
 A client that speaks 2026-07-28 and finds a server that does not falls back to the handshake automatically. A stateless request to a server that does not support the version gets `-32022` with the versions it does support.
 
-## Turn it on
+## What the default means
+
+A new server accepts every version in `finemcp.DefaultSupportedVersions()`, newest first, and `finemcp.ProtocolVersion` is `2026-07-28`. An old client that sends `initialize` keeps working: the server answers with the newest handshake version it shares (`finemcp.HandshakeProtocolVersion`, 2025-11-25 or older). `initialize` never negotiates 2026-07-28, because that version has no handshake.
+
+To serve handshake clients only, pass a list without it:
 
 ```go
 s := finemcp.NewServer("my-server", "1.0.0",
-    finemcp.WithSupportedVersions(
-        "2026-07-28",
-        finemcp.ProtocolVersion, // 2025-11-25
-    ),
+    finemcp.WithSupportedVersions(finemcp.HandshakeProtocolVersion),
 )
 ```
-
-`finemcp.DefaultSupportedVersions()` lists every version the server accepts by default.
 
 ## What changed on the wire
 
@@ -114,7 +113,7 @@ Session tools exist only on handshake connections. A stateless request has no se
 
 ```go
 c, _ := client.New(transport, client.Options{
-    ProtocolVersion:    "2026-07-28",
+    // ProtocolVersion defaults to 2026-07-28.
     ElicitationHandler: onElicit,
     RootsHandler:       onRoots,
     Tasks:              true,
@@ -130,7 +129,7 @@ _, _ = c.Initialize(ctx) // discovers the server; falls back to the handshake if
 | Follow a task yourself | `CallToolAsync`, `PollTask`, `UpdateTask`, `StopTask`, `WaitForTask` |
 | Receive list-changed events | `Listen` |
 
-Calls are retried with your handlers at most `MaxInputRounds` times.
+Calls are retried with your handlers at most `MaxInputRounds` times. A client talks to an older server without any change: when `server/discover` is not answered, it falls back to `initialize` with the newest handshake version. Pin `ProtocolVersion: finemcp.HandshakeProtocolVersion` to skip discovery, for example against a test double that only implements the handshake.
 
 ## Testing both versions
 
@@ -138,7 +137,7 @@ Calls are retried with your handlers at most `MaxInputRounds` times.
 
 ## Checklist
 
-1. Turn on 2026-07-28 with `WithSupportedVersions` and run your tests with `mcptest.RunVersions`.
+1. Run your tests with `mcptest.RunVersions` to cover both protocols.
 2. Replace mid-call `ElicitUser` and `CreateMessage` calls with `NeedInput`.
 3. Set `WithRequestStateKey` if you run several instances.
 4. Set `WithCacheTTL` so clients can cache lists.
