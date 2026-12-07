@@ -16,6 +16,7 @@ var errREPLExit = errors.New("repl: exit")
 
 type replClient interface {
 	Initialize(ctx context.Context) (*finemcp.InitializeResult, error)
+	Discover(ctx context.Context) (*finemcp.DiscoverResult, error)
 	Ping(ctx context.Context) error
 	ListTools(ctx context.Context, params finemcp.ListParams) (*finemcp.ListToolsResult, error)
 	CallTool(ctx context.Context, params finemcp.CallToolParams) (*finemcp.CallToolResult, error)
@@ -66,6 +67,7 @@ func (r *REPL) printHelp() {
 	r.printLine("Commands:")
 	r.printLine("  help")
 	r.printLine("  initialize")
+	r.printLine("  discover")
 	r.printLine("  ping")
 	r.printLine("  list-tools")
 	r.printLine("  call-tool <name> [json-arguments]")
@@ -132,6 +134,14 @@ func (r *REPL) exec(ctx context.Context, line string) error {
 			return err
 		}
 		r.printFmt("initialized: %s %s\n", res.ServerInfo.Name, res.ServerInfo.Version)
+		return nil
+	case "discover":
+		res, err := r.client.Discover(ctx)
+		if err != nil {
+			return err
+		}
+		r.printFmt("server: %s %s\n", res.ServerInfo.Name, res.ServerInfo.Version)
+		r.printFmt("supported versions: %s\n", strings.Join(res.SupportedVersions, ", "))
 		return nil
 	case "ping":
 		if err := r.client.Ping(ctx); err != nil {
