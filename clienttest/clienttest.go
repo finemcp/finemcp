@@ -217,6 +217,15 @@ type Transport struct {
 	server *MockServer
 }
 
+// HandshakeOnly reports whether the mock speaks only the initialize handshake:
+// true unless a response for server/discover was queued. A client with no
+// explicit ProtocolVersion then uses the handshake instead of discovering.
+func (t *Transport) HandshakeOnly() bool {
+	t.server.mu.Lock()
+	defer t.server.mu.Unlock()
+	return len(t.server.queued[finemcp.MethodServerDiscover]) == 0
+}
+
 // Start starts the in-memory transport.
 func (t *Transport) Start(_ context.Context) error {
 	t.server.mu.Lock()

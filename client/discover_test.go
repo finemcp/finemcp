@@ -642,7 +642,7 @@ func TestClient_SubscribeResourceNeedsHandshake(t *testing.T) {
 		"unsubscribe": c.UnsubscribeResource,
 	} {
 		err := fn(context.Background(), finemcp.SubscribeParams{URI: "file:///x"})
-		if err == nil || !strings.Contains(err.Error(), "Listen") {
+		if !errors.Is(err, client.ErrSubscribeStateless) {
 			t.Errorf("%s: want an error pointing at Listen, got %v", name, err)
 		}
 		if has(tr.methods(), "resources/"+name) {
@@ -673,4 +673,69 @@ func TestClient_InitializeErrorKeepsDiscoverCause(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "still no") || !strings.Contains(err.Error(), "gateway says no") {
 		t.Fatalf("want both failures in the error, got %v", err)
 	}
+}
+
+type handshakeOnlyTransport struct{ *inprocTransport }
+
+func (handshakeOnlyTransport) HandshakeOnly() bool { return true }
+
+// A transport that cannot carry 2026-07-28 keeps a default client on the
+// handshake; an explicit ProtocolVersion still wins.
+func TestClient_HandshakeOnlyTransportDefaultsToHandshake(t *testing.T) {
+	inproc := newInproc(finemcp.NewServer("srv", "1"))
+	c, err := client.New(handshakeOnlyTransport{inproc}, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if has(inproc.methods(), "server/discover") || c.NegotiatedVersion() != finemcp.HandshakeProtocolVersion {
+		t.Errorf("want handshake, sent %v, negotiated %q", inproc.methods(), c.NegotiatedVersion())
+	}
+}
+
+// The discover failure behind a failed handshake stays inspectable.
+func TestClient_InitializeErrorWrapsDiscoverCause(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("srv", "1"))
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		switch method {
+		case "server/discover":
+			return nil, &finemcp.JSONRPCError{Code: 4031, Message: "forbidden"}, true
+		case "initialize":
+			return nil, &finemcp.JSONRPCError{Code: -32001, Message: "no"}, true
+		}
+		return nil, nil, false
+	}
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, err = c.Initialize(context.Background())
+	if !hasResponseCode(err, 4031) {
+		t.Fatalf("discover's *ResponseError (4031) not reachable in %v", err)
+	}
+}
+
+// hasResponseCode walks an error tree for a *client.ResponseError with code.
+func hasResponseCode(err error, code int) bool {
+	if err == nil {
+		return false
+	}
+	if r, ok := err.(*client.ResponseError); ok && r.Code == code {
+		return true
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, e := range u.Unwrap() {
+			if hasResponseCode(e, code) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return hasResponseCode(u.Unwrap(), code)
+	}
+	return false
 }

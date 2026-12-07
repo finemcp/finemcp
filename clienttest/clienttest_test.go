@@ -257,3 +257,23 @@ func TestMockServer_QueueToolCallText(t *testing.T) {
 		t.Fatalf("unexpected text: %q", tc.Text)
 	}
 }
+
+// A default client on the mock keeps to the handshake, so the mock's request
+// log is unchanged by the stateless default.
+func TestMockServer_DefaultClientUsesHandshake(t *testing.T) {
+	m := NewInitializedMockServer()
+	c, err := client.New(m.AsTransport(), client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := c.Initialize(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.AssertRequestCount(t, 1)
+	m.AssertMethodCalled(t, finemcp.MethodInitialize)
+	if c.NegotiatedVersion() != finemcp.HandshakeProtocolVersion {
+		t.Errorf("negotiated %q", c.NegotiatedVersion())
+	}
+}

@@ -127,9 +127,9 @@ _, _ = c.Initialize(ctx) // discovers the server; falls back to the handshake if
 | See what the server supports | `Discover` |
 | Call a tool | `CallTool` (answers `input_required` and follows tasks for you) |
 | Follow a task yourself | `CallToolAsync`, `PollTask`, `UpdateTask`, `StopTask`, `WaitForTask` |
-| Receive list-changed events | `Listen` |
+| Receive list-changed events and resource updates | `Listen` (`SubscribeResource` and `UnsubscribeResource` return `ErrSubscribeStateless` on a 2026-07-28 connection) |
 
-Calls are retried with your handlers at most `MaxInputRounds` times. A client talks to an older server without any change: when `server/discover` is not answered, it falls back to `initialize` with the newest handshake version. Pin `ProtocolVersion: finemcp.HandshakeProtocolVersion` to skip discovery, for example against a test double that only implements the handshake.
+Calls are retried with your handlers at most `MaxInputRounds` times. A client talks to an older server without any change: when `server/discover` is not answered, it falls back to `initialize` with the newest handshake version. Pin `ProtocolVersion: finemcp.HandshakeProtocolVersion` to skip discovery, for example to keep using `SubscribeResource` against a handshake server. A transport that cannot carry 2026-07-28 can implement `client.HandshakeOnlyTransport`; a client with no explicit `ProtocolVersion` then uses the handshake. The `clienttest` mock does this unless you queue a `server/discover` response. If discovery fails and the handshake fails too, the returned error contains both failures.
 
 ## Testing both versions
 

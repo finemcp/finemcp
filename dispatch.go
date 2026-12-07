@@ -325,9 +325,9 @@ func (s *Server) handleInitialize(ctx context.Context, req *JSONRPCRequest) (*JS
 		return NewErrorResponse(req.ID, ErrCodeInvalidParams, "protocolVersion is required"), nil
 	}
 
-	// Negotiate the protocol version.
-	// If the client's requested version is in our supported set, use it.
-	// Otherwise, offer our latest (preferred) version.
+	// Negotiate the protocol version. If the client's requested version is a
+	// supported handshake version, use it; otherwise offer our newest
+	// handshake version.
 	negotiated := s.negotiateVersion(params.ProtocolVersion)
 	if negotiated == "" {
 		// Only stateless versions are enabled: there is nothing to negotiate.
@@ -458,12 +458,13 @@ func (s *Server) negotiateVersion(clientVersion string) string {
 			}
 		}
 	}
+	newest := ""
 	for _, v := range s.supportedVersions {
-		if !isStatelessVersion(v) {
-			return v
+		if !isStatelessVersion(v) && v > newest {
+			newest = v
 		}
 	}
-	return ""
+	return newest
 }
 
 // handlePaginatedList is a generic helper that handles cursor-based pagination

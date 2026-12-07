@@ -277,9 +277,11 @@ func WithTaskStore(ts *TaskStore) ServerOption {
 
 // WithSupportedVersions overrides the default set of MCP protocol versions
 // that the server accepts during the initialize handshake. Versions must be
-// in descending chronological order (latest first). The first entry is the
-// server's preferred version and is returned when the client requests an
-// unsupported version.
+// in descending chronological order (latest first). The initialize handshake
+// negotiates handshake versions only: a client that requests an unsupported
+// version, or a stateless one such as 2026-07-28, is offered the newest
+// handshake version in the list. Stateless versions are used per request and
+// listed by server/discover.
 //
 // Panics if no versions are provided — at least one version is required.
 // Panics if versions are not in descending order (YYYY-MM-DD strings).

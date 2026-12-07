@@ -56,9 +56,19 @@ var (
 	ErrProtocolVersion = errors.New("client: no compatible protocol version")
 )
 
-// errSubscribeStateless is returned by SubscribeResource and UnsubscribeResource
-// on a 2026-07-28 connection, which has no per-connection subscriptions.
-var errSubscribeStateless = errors.New("client: resources/subscribe does not exist in MCP 2026-07-28; use Listen with SubscriptionFilter.ResourceSubscriptions")
+// ErrSubscribeStateless is returned by SubscribeResource and UnsubscribeResource
+// on a 2026-07-28 connection, which has no per-connection subscriptions. Use
+// [Client.Listen] with SubscriptionFilter.ResourceSubscriptions, or pin
+// Options.ProtocolVersion to finemcp.HandshakeProtocolVersion.
+var ErrSubscribeStateless = errors.New("client: resources/subscribe does not exist in MCP 2026-07-28; use Listen with SubscriptionFilter.ResourceSubscriptions, or pin Options.ProtocolVersion to finemcp.HandshakeProtocolVersion")
+
+// HandshakeOnlyTransport may be implemented by a [Transport] that cannot carry
+// MCP 2026-07-28 requests (a legacy session transport, or a test double that
+// only implements initialize). A client using such a transport with no
+// explicit Options.ProtocolVersion speaks the handshake protocol.
+type HandshakeOnlyTransport interface {
+	HandshakeOnly() bool
+}
 
 // ResponseError wraps a JSON-RPC error received from the server.
 type ResponseError struct {
@@ -377,7 +387,11 @@ func New(tr Transport, opts Options) (*Client, error) {
 		opts.ClientInfo.Version = "0.0.0"
 	}
 	if opts.ProtocolVersion == "" {
-		opts.ProtocolVersion = finemcp.ProtocolVersion
+		if ho, ok := tr.(HandshakeOnlyTransport); ok && ho.HandshakeOnly() {
+			opts.ProtocolVersion = finemcp.HandshakeProtocolVersion
+		} else {
+			opts.ProtocolVersion = finemcp.ProtocolVersion
+		}
 	}
 
 	// Auto-declare capabilities based on provided handlers.
@@ -541,7 +555,7 @@ func (c *Client) Initialize(ctx context.Context) (*finemcp.InitializeResult, err
 		if discoverErr != nil {
 			// The server may be stateless-capable but unreachable or refusing
 			// us (auth, outage): keep the first failure visible.
-			err = fmt.Errorf("%w (after %v)", err, discoverErr)
+			err = fmt.Errorf("%w (after %w)", err, discoverErr)
 		}
 		return nil, fmt.Errorf("client: initialize: %w", err)
 	}
@@ -989,7 +1003,7 @@ func (c *Client) SubscribeResource(ctx context.Context, params finemcp.Subscribe
 		return err
 	}
 	if c.stateless.Load() {
-		return errSubscribeStateless
+		return ErrSubscribeStateless
 	}
 
 	method := "resources.subscribe"
@@ -1020,7 +1034,7 @@ func (c *Client) UnsubscribeResource(ctx context.Context, params finemcp.Subscri
 		return err
 	}
 	if c.stateless.Load() {
-		return errSubscribeStateless
+		return ErrSubscribeStateless
 	}
 
 	method := "resources.unsubscribe"

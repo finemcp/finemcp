@@ -399,7 +399,7 @@ func defaultRetryableErrors(err error) bool {
 	}
 
 	// Don't retry client-side errors
-	if errors.Is(err, ErrNotInitialized) || errors.Is(err, ErrAlreadyInit) {
+	if errors.Is(err, ErrNotInitialized) || errors.Is(err, ErrAlreadyInit) || errors.Is(err, ErrSubscribeStateless) {
 		return false
 	}
 

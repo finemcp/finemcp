@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -71,30 +70,21 @@ func WithServerOption(opt finemcp.ServerOption) Option {
 	return func(c *serverConfig) { c.serverOpts = append(c.serverOpts, opt) }
 }
 
-// WithStateless makes sure the server accepts MCP 2026-07-28 (stateless)
-// requests in addition to the older versions, even if the default list of
-// the finemcp release in use does not include it. Use [Server.StatelessCall]
-// and [Server.Discover] to exercise it.
-func WithStateless() Option {
-	versions := finemcp.DefaultSupportedVersions()
-	if !slices.Contains(versions, StatelessProtocolVersion) {
-		versions = append([]string{StatelessProtocolVersion}, versions...)
-	}
-	return WithServerOption(finemcp.WithSupportedVersions(versions...))
-}
+// WithStateless is kept for compatibility. The default list of supported
+// versions already includes MCP 2026-07-28, so it changes nothing.
+//
+// Deprecated: not needed; use [Server.StatelessCall] and [Server.Discover]
+// directly.
+func WithStateless() Option { return func(*serverConfig) {} }
 
 // WithProtocolVersion makes the request helpers (CallTool, ListTools, ...)
 // speak the given protocol version. For 2026-07-28 and later every helper
 // sends the per-request _meta and no Initialize call is needed; for earlier
-// versions the helpers behave as before. A stateless version also enables
-// that version on the server, like [WithStateless]. Use [RunVersions] to run
-// one test body against every version.
+// versions the helpers behave as before. Use [RunVersions] to run one test
+// body against every version.
 func WithProtocolVersion(v string) Option {
 	return func(c *serverConfig) {
 		c.version = v
-		if finemcp.IsStatelessVersion(v) {
-			WithStateless()(c)
-		}
 	}
 }
 

@@ -525,3 +525,11 @@ func TestHandleMessage_Initialize_AllSupportedVersions(t *testing.T) {
 		})
 	}
 }
+
+func TestNegotiateVersion_PicksNewestHandshakeRegardlessOfListOrder(t *testing.T) {
+	s := NewServer("test", "1.0")
+	s.supportedVersions = []string{"2025-03-26", "2026-07-28", "2025-11-25"} // hand-built, unsorted
+	if got := s.negotiateVersion("2099-01-01"); got != "2025-11-25" {
+		t.Errorf("negotiateVersion = %q, want 2025-11-25", got)
+	}
+}
