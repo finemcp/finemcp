@@ -20,6 +20,13 @@ func (f *fakeREPLClient) Initialize(context.Context) (*finemcp.InitializeResult,
 	return &finemcp.InitializeResult{ServerInfo: finemcp.ProcessInfo{Name: "mock", Version: "1.0"}}, nil
 }
 
+func (f *fakeREPLClient) Discover(context.Context) (*finemcp.DiscoverResult, error) {
+	return &finemcp.DiscoverResult{
+		ServerInfo:        finemcp.ProcessInfo{Name: "mock", Version: "1.0"},
+		SupportedVersions: []string{"2026-07-28", "2025-11-25"},
+	}, nil
+}
+
 func (f *fakeREPLClient) Ping(context.Context) error { return nil }
 
 func (f *fakeREPLClient) ListTools(context.Context, finemcp.ListParams) (*finemcp.ListToolsResult, error) {
@@ -81,6 +88,17 @@ func TestREPL_Run_HappyPath(t *testing.T) {
 	}
 	if !strings.Contains(s, "\"text\": \"echo\"") {
 		t.Fatalf("expected call-tool json output, got: %s", s)
+	}
+}
+
+func TestREPL_Run_Discover(t *testing.T) {
+	var out bytes.Buffer
+	r := &REPL{client: &fakeREPLClient{}, in: strings.NewReader("discover\nexit\n"), out: &out, prompt: "finemcp> "}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !strings.Contains(out.String(), "supported versions: 2026-07-28, 2025-11-25") {
+		t.Fatalf("expected discover output, got: %s", out.String())
 	}
 }
 

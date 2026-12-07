@@ -1,0 +1,25 @@
+{
+  "jsonrpc": "2.0",
+  "id": 0,
+  "result": {
+    "resultType": "complete",
+    "supportedVersions": [
+      "2026-07-28",
+      "2025-11-25",
+      "2025-06-18",
+      "2025-03-26",
+      "2024-11-05"
+    ],
+    "capabilities": {
+      "tools": {},
+      "resources": {},
+      "prompts": {}
+    },
+    "serverInfo": {
+      "name": "test",
+      "version": "1.0"
+    },
+    "ttlMs": 0,
+    "cacheScope": "public"
+  }
+}

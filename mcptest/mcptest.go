@@ -40,8 +40,9 @@ const StatelessProtocolVersion = "2026-07-28"
 // and provides convenience methods for sending JSON-RPC requests
 // without any network transport.
 type Server struct {
-	inner  *finemcp.Server
-	nextID int64 // auto-incrementing id for RawCall
+	inner   *finemcp.Server
+	nextID  int64  // auto-incrementing id for RawCall
+	version string // protocol version the request helpers speak
 }
 
 // Option configures a [Server].
@@ -55,6 +56,7 @@ type serverConfig struct {
 	prompts    []*finemcp.Prompt
 	middleware []finemcp.Middleware
 	serverOpts []finemcp.ServerOption
+	version    string
 }
 
 type rawTool struct {
@@ -74,6 +76,42 @@ func WithServerOption(opt finemcp.ServerOption) Option {
 func WithStateless() Option {
 	return WithServerOption(finemcp.WithSupportedVersions(
 		append([]string{StatelessProtocolVersion}, finemcp.DefaultSupportedVersions()...)...))
+}
+
+// WithProtocolVersion makes the request helpers (CallTool, ListTools, ...)
+// speak the given protocol version. For 2026-07-28 and later every helper
+// sends the per-request _meta and no Initialize call is needed; for earlier
+// versions the helpers behave as before. A stateless version also enables
+// that version on the server, like [WithStateless]. Use [RunVersions] to run
+// one test body against every version.
+func WithProtocolVersion(v string) Option {
+	return func(c *serverConfig) {
+		c.version = v
+		if finemcp.IsStatelessVersion(v) {
+			WithStateless()(c)
+		}
+	}
+}
+
+// ProtocolVersions lists the protocol versions mcptest can exercise, newest
+// first.
+func ProtocolVersions() []string {
+	return []string{StatelessProtocolVersion, protocolVersion}
+}
+
+// RunVersions runs fn once per protocol version as subtests named after the
+// version. newServer builds a [Server] whose helpers speak that version, so
+// one test body covers both the handshake and the stateless protocol.
+func RunVersions(t *testing.T, fn func(t *testing.T, newServer func(opts ...Option) *Server)) {
+	t.Helper()
+	for _, v := range ProtocolVersions() {
+		t.Run(v, func(t *testing.T) {
+			fn(t, func(opts ...Option) *Server {
+				t.Helper()
+				return NewServer(t, append(opts[:len(opts):len(opts)], WithProtocolVersion(v))...)
+			})
+		})
+	}
 }
 
 // WithTool registers a raw [finemcp.ToolHandler] under the given name.
@@ -185,11 +223,27 @@ func NewServer(t *testing.T, opts ...Option) *Server {
 		}
 	}
 
-	return &Server{inner: s}
+	version := cfg.version
+	if version == "" {
+		version = protocolVersion
+	}
+	return &Server{inner: s, version: version}
 }
 
 // Close is a no-op provided for symmetry with other test-server patterns.
 func (s *Server) Close() {}
+
+// Version returns the protocol version the request helpers speak.
+func (s *Server) Version() string { return s.version }
+
+// send issues a request in the style of the server's protocol version.
+func (s *Server) send(t *testing.T, method string, params json.RawMessage) *finemcp.JSONRPCResponse {
+	t.Helper()
+	if finemcp.IsStatelessVersion(s.version) {
+		return s.StatelessCall(t, method, params)
+	}
+	return s.RawCall(t, method, params)
+}
 
 // Inner returns the underlying [*finemcp.Server] for advanced use cases.
 func (s *Server) Inner() *finemcp.Server { return s.inner }
@@ -244,38 +298,38 @@ func (s *Server) CallTool(t *testing.T, name string, args json.RawMessage) *fine
 	if args != nil {
 		params["arguments"] = args
 	}
-	return s.RawCall(t, "tools/call", marshalJSON(t, params))
+	return s.send(t, "tools/call", marshalJSON(t, params))
 }
 
 // ListTools sends a "tools/list" request.
 func (s *Server) ListTools(t *testing.T) *finemcp.JSONRPCResponse {
 	t.Helper()
-	return s.RawCall(t, "tools/list", nil)
+	return s.send(t, "tools/list", nil)
 }
 
 // ListResources sends a "resources/list" request.
 func (s *Server) ListResources(t *testing.T) *finemcp.JSONRPCResponse {
 	t.Helper()
-	return s.RawCall(t, "resources/list", nil)
+	return s.send(t, "resources/list", nil)
 }
 
 // ReadResource sends a "resources/read" request for the given URI.
 func (s *Server) ReadResource(t *testing.T, uri string) *finemcp.JSONRPCResponse {
 	t.Helper()
 	params := map[string]any{"uri": uri}
-	return s.RawCall(t, "resources/read", marshalJSON(t, params))
+	return s.send(t, "resources/read", marshalJSON(t, params))
 }
 
 // ListResourceTemplates sends a "resources/templates/list" request.
 func (s *Server) ListResourceTemplates(t *testing.T) *finemcp.JSONRPCResponse {
 	t.Helper()
-	return s.RawCall(t, "resources/templates/list", nil)
+	return s.send(t, "resources/templates/list", nil)
 }
 
 // ListPrompts sends a "prompts/list" request.
 func (s *Server) ListPrompts(t *testing.T) *finemcp.JSONRPCResponse {
 	t.Helper()
-	return s.RawCall(t, "prompts/list", nil)
+	return s.send(t, "prompts/list", nil)
 }
 
 // GetPrompt sends a "prompts/get" request for the named prompt with optional arguments.
@@ -285,7 +339,7 @@ func (s *Server) GetPrompt(t *testing.T, name string, args map[string]string) *f
 	if args != nil {
 		params["arguments"] = args
 	}
-	return s.RawCall(t, "prompts/get", marshalJSON(t, params))
+	return s.send(t, "prompts/get", marshalJSON(t, params))
 }
 
 // Notify sends a JSON-RPC notification (no id, no response expected).

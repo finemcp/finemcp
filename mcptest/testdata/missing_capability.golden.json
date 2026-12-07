@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "error": {
+    "code": -32021,
+    "message": "input request \"roots\": client did not declare the required capability: roots",
+    "data": {
+      "requiredCapabilities": {
+        "roots": {}
+      }
+    }
+  }
+}

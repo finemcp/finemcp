@@ -50,12 +50,17 @@ ts := mcptest.NewServer(t, opts...)
 | `WithResource(r)` | Register a resource |
 | `WithResourceTemplate(t)` | Register a resource template |
 | `WithPrompt(p)` | Register a prompt |
+| `WithProtocolVersion(v)` | Make the request helpers speak protocol version `v` |
+| `WithStateless()` | Accept MCP 2026-07-28 requests in addition to the default versions |
 
 ## Server Methods
 
 | Method | Description |
 |--------|-------------|
-| `ts.Initialize(t)` | Initialize the MCP session |
+| `ts.Initialize(t)` | Initialize the MCP session (handshake versions only) |
+| `ts.Discover(t)` | Send `server/discover` (2026-07-28) |
+| `ts.StatelessCall(t, method, params)` | Send a request with per-request `_meta` and no handshake |
+| `ts.Version()` | Protocol version the helpers speak |
 | `ts.CallTool(t, name, args)` | Call a tool |
 | `ts.ListTools(t)` | List all tools |
 | `ts.ListResources(t)` | List all resources |
@@ -75,6 +80,7 @@ ts := mcptest.NewServer(t, opts...)
 | `AssertNoError(t, resp)` | Assert no JSON-RPC error |
 | `AssertError(t, resp, code, msgSubstr)` | Assert specific error |
 | `AssertToolResult(t, resp, expected)` | Assert tool returned expected text |
+| `AssertResultType(t, resp, want)` | Assert `resultType` (`complete`, `input_required`) |
 | `AssertToolCount(t, resp, n)` | Assert number of tools in list |
 | `AssertResourceCount(t, resp, n)` | Assert number of resources |
 | `AssertResourceText(t, resp, expected)` | Assert resource text content |
@@ -166,6 +172,27 @@ func TestPrompt(t *testing.T) {
     mcptest.AssertPromptMessage(t, resp, "user", "Hello, Alice!")
 }
 ```
+
+## Testing Both Protocol Versions
+
+`RunVersions` runs one test body against every protocol version mcptest knows
+(2026-07-28 and 2025-11-25) as subtests. The request helpers (`CallTool`,
+`ListTools`, `ReadResource`, ...) send per-request `_meta` on 2026-07-28 and
+plain requests otherwise, so the same assertions cover both:
+
+```go
+func TestEcho(t *testing.T) {
+    mcptest.RunVersions(t, func(t *testing.T, newServer func(...mcptest.Option) *mcptest.Server) {
+        ts := newServer(mcptest.WithTool("echo", func(_ context.Context, in []byte) ([]byte, error) {
+            return in, nil
+        }))
+        mcptest.AssertToolResult(t, ts.CallTool(t, "echo", json.RawMessage(`{"a":1}`)), `{"a":1}`)
+    })
+}
+```
+
+Use `GoldenFile` to pin the exact wire shape of a response, for example a
+`server/discover` result or an `input_required` result.
 
 ## Fixtures
 

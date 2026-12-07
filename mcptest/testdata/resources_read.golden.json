@@ -1,0 +1,21 @@
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "_meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "test",
+        "version": "1.0"
+      }
+    },
+    "cacheScope": "public",
+    "contents": [
+      {
+        "uri": "file:///hello",
+        "text": "world"
+      }
+    ],
+    "resultType": "complete",
+    "ttlMs": 0
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "result": {
+    "_meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "test",
+        "version": "1.0"
+      }
+    },
+    "inputRequests": {
+      "roots": {
+        "method": "roots/list"
+      }
+    },
+    "resultType": "input_required"
+  }
+}

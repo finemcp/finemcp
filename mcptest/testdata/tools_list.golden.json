@@ -1,0 +1,29 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "_meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "test",
+        "version": "1.0"
+      }
+    },
+    "cacheScope": "public",
+    "resultType": "complete",
+    "tools": [
+      {
+        "name": "confirm",
+        "inputSchema": {
+          "type": "object"
+        }
+      },
+      {
+        "name": "echo",
+        "inputSchema": {
+          "type": "object"
+        }
+      }
+    ],
+    "ttlMs": 0
+  }
+}

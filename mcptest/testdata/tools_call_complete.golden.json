@@ -1,0 +1,19 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "_meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "test",
+        "version": "1.0"
+      }
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"a\":1}"
+      }
+    ],
+    "resultType": "complete"
+  }
+}
