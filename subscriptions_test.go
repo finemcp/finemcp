@@ -52,7 +52,7 @@ func listenBody(id int, filter string) []byte {
 }
 
 func TestSubscriptionsListen_AckThenFilteredNotifications(t *testing.T) {
-	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion), WithResourceSubscriptions())
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", HandshakeProtocolVersion), WithResourceSubscriptions())
 	col := &collector{}
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = WithNotificationSender(WithLongLivedRequests(ctx), col.send)
@@ -108,7 +108,7 @@ func TestSubscriptionsListen_AckThenFilteredNotifications(t *testing.T) {
 }
 
 func TestSubscriptionsListen_Rejections(t *testing.T) {
-	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion))
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", HandshakeProtocolVersion))
 	col := &collector{}
 	streaming := WithNotificationSender(WithLongLivedRequests(context.Background()), col.send)
 
@@ -134,7 +134,7 @@ func TestSubscriptionsListen_Rejections(t *testing.T) {
 }
 
 func TestSubscriptionsListen_ResourceSubscriptionsNeedOption(t *testing.T) {
-	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion)) // no WithResourceSubscriptions
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", HandshakeProtocolVersion)) // no WithResourceSubscriptions
 	col := &collector{}
 	ctx, cancel := context.WithCancel(WithNotificationSender(WithLongLivedRequests(context.Background()), col.send))
 	defer cancel()

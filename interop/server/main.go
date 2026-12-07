@@ -25,7 +25,7 @@ func main() {
 	flag.Parse()
 
 	s := finemcp.NewServer("finemcp-interop", "0.0.0",
-		finemcp.WithSupportedVersions("2026-07-28", finemcp.ProtocolVersion))
+		finemcp.WithSupportedVersions(finemcp.DefaultSupportedVersions()...))
 
 	register := func(name string, schema map[string]any, h finemcp.ToolHandler) {
 		t, err := finemcp.NewTool(name, h, finemcp.WithInputSchema(schema))

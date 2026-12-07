@@ -184,7 +184,7 @@ func resultMap(t *testing.T, resp *JSONRPCResponse) map[string]json.RawMessage {
 
 func TestResultDecoration_CacheableMethods(t *testing.T) {
 	s := NewServer("test", "1.0",
-		WithSupportedVersions(v2026, ProtocolVersion), WithCacheTTL(30*time.Second))
+		WithSupportedVersions(v2026, HandshakeProtocolVersion), WithCacheTTL(30*time.Second))
 	p := metaParams(v2026, map[string]any{}, nil)
 	for _, method := range []string{"tools/list", "prompts/list", "resources/list", "resources/templates/list"} {
 		m := resultMap(t, call(t, s, method, p))
@@ -391,7 +391,7 @@ func TestToolInfo_OutputSchema(t *testing.T) {
 
 func TestStatelessCapabilitiesGateSamplingAndElicitation(t *testing.T) {
 	var samplingErr, elicitErr error
-	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion))
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", HandshakeProtocolVersion))
 	tool, _ := NewTool("probe", func(ctx context.Context, _ []byte) ([]byte, error) {
 		_, samplingErr = s.CreateMessage(ctx, CreateMessageParams{})
 		_, elicitErr = s.ElicitUser(ctx, ElicitationParams{Message: "m"})
@@ -423,7 +423,7 @@ func TestStatelessCapabilitiesGateSamplingAndElicitation(t *testing.T) {
 }
 
 func TestStatelessRequestsAreNotTrackedByID(t *testing.T) {
-	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion))
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", HandshakeProtocolVersion))
 	var during int
 	tool, _ := NewTool("probe", func(_ context.Context, _ []byte) ([]byte, error) {
 		s.requestsMu.Lock()

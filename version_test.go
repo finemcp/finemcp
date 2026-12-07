@@ -38,8 +38,17 @@ func TestNegotiateVersion_StatelessVersionIsNotNegotiated(t *testing.T) {
 		t.Errorf("negotiateVersion(2026-07-28) = %q, want %q", got, HandshakeProtocolVersion)
 	}
 	only := NewServer("test", "1.0", WithSupportedVersions("2026-07-28"))
-	if got := only.negotiateVersion("2020-01-01"); got != HandshakeProtocolVersion {
-		t.Errorf("negotiateVersion with only a stateless version = %q, want %q", got, HandshakeProtocolVersion)
+	if got := only.negotiateVersion("2020-01-01"); got != "" {
+		t.Errorf("negotiateVersion with only a stateless version = %q, want none", got)
+	}
+	// initialize against such a server is refused with -32022, not answered
+	// with a version the server does not list.
+	resp := call(t, only, "initialize", map[string]any{
+		"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "t", "version": "1"},
+	})
+	if resp.Error == nil || resp.Error.Code != ErrCodeUnsupportedProtocolVersion {
+		t.Errorf("initialize on a stateless-only server: want -32022, got %+v", resp.Error)
 	}
 }
 

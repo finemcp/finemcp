@@ -3,9 +3,10 @@ package finemcp
 import "encoding/json"
 
 // ProtocolVersion is the latest MCP protocol version this server supports.
-// Format is YYYY-MM-DD (e.g., "2025-11-25").
-// This is the preferred version used in negotiation when the client's
-// requested version is not in the server's supported set.
+// Format is YYYY-MM-DD (e.g., "2026-07-28").
+// It is a stateless version: it has no initialize handshake, so initialize
+// never negotiates it (see HandshakeProtocolVersion). Clients of the stateless
+// protocol learn the supported versions from server/discover.
 // Must always equal defaultSupportedVersions[0]; the init() guard below
 // panics at program start if they drift.
 const ProtocolVersion = "2026-07-28"

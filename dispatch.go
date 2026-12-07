@@ -329,6 +329,11 @@ func (s *Server) handleInitialize(ctx context.Context, req *JSONRPCRequest) (*JS
 	// If the client's requested version is in our supported set, use it.
 	// Otherwise, offer our latest (preferred) version.
 	negotiated := s.negotiateVersion(params.ProtocolVersion)
+	if negotiated == "" {
+		// Only stateless versions are enabled: there is nothing to negotiate.
+		s.initSessions.Delete(sessionID)
+		return s.unsupportedVersionResponse(req.ID, params.ProtocolVersion), nil
+	}
 
 	// The negotiated version and client capabilities are server-wide, so only
 	// the first handshake records them; later clients cannot overwrite them.
@@ -444,6 +449,7 @@ func (s *Server) handleServerDiscover(ctx context.Context, req *JSONRPCRequest) 
 // returned as-is. Otherwise the newest supported handshake version is
 // returned: initialize cannot negotiate a stateless version, which has no
 // handshake. Clients of the stateless protocol use server/discover instead.
+// It returns "" when the server supports no handshake version.
 func (s *Server) negotiateVersion(clientVersion string) string {
 	if !isStatelessVersion(clientVersion) {
 		for _, v := range s.supportedVersions {
@@ -457,9 +463,7 @@ func (s *Server) negotiateVersion(clientVersion string) string {
 			return v
 		}
 	}
-	// Only stateless versions are enabled: answer with the newest known
-	// handshake version so a legacy client can at least report the mismatch.
-	return HandshakeProtocolVersion
+	return ""
 }
 
 // handlePaginatedList is a generic helper that handles cursor-based pagination

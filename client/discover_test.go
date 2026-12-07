@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -152,7 +153,7 @@ func has(list []string, v string) bool {
 }
 
 func statelessSrv() *finemcp.Server {
-	return finemcp.NewServer("srv", "9.9", finemcp.WithSupportedVersions(v2026, finemcp.ProtocolVersion),
+	return finemcp.NewServer("srv", "9.9", finemcp.WithSupportedVersions(v2026, finemcp.HandshakeProtocolVersion),
 		finemcp.WithInstructions("be nice"))
 }
 
@@ -621,5 +622,55 @@ func TestClient_FallbackInitializeAsksForHandshakeVersion(t *testing.T) {
 	}
 	if p.ProtocolVersion != finemcp.HandshakeProtocolVersion {
 		t.Errorf("initialize asked for %q, want %q", p.ProtocolVersion, finemcp.HandshakeProtocolVersion)
+	}
+}
+
+// resources/subscribe does not exist on 2026-07-28: say so instead of sending
+// a request that fails with method-not-found.
+func TestClient_SubscribeResourceNeedsHandshake(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("srv", "1"))
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for name, fn := range map[string]func(context.Context, finemcp.SubscribeParams) error{
+		"subscribe":   c.SubscribeResource,
+		"unsubscribe": c.UnsubscribeResource,
+	} {
+		err := fn(context.Background(), finemcp.SubscribeParams{URI: "file:///x"})
+		if err == nil || !strings.Contains(err.Error(), "Listen") {
+			t.Errorf("%s: want an error pointing at Listen, got %v", name, err)
+		}
+		if has(tr.methods(), "resources/"+name) {
+			t.Errorf("%s: request must not be sent", name)
+		}
+	}
+}
+
+// When discovery fails and the handshake fails too, the discover failure
+// stays visible: an auth or outage error must not be hidden by the fallback.
+func TestClient_InitializeErrorKeepsDiscoverCause(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("srv", "1"))
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		switch method {
+		case "server/discover":
+			return nil, &finemcp.JSONRPCError{Code: -32000, Message: "gateway says no"}, true
+		case "initialize":
+			return nil, &finemcp.JSONRPCError{Code: -32001, Message: "still no"}, true
+		}
+		return nil, nil, false
+	}
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, err = c.Initialize(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "still no") || !strings.Contains(err.Error(), "gateway says no") {
+		t.Fatalf("want both failures in the error, got %v", err)
 	}
 }

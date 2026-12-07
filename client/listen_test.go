@@ -12,7 +12,7 @@ import (
 
 func listenServer() *finemcp.Server {
 	return finemcp.NewServer("srv", "1",
-		finemcp.WithSupportedVersions(v2026, finemcp.ProtocolVersion),
+		finemcp.WithSupportedVersions(v2026, finemcp.HandshakeProtocolVersion),
 		finemcp.WithResourceSubscriptions())
 }
 

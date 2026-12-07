@@ -15,7 +15,7 @@ import (
 func tasksServer(t *testing.T, h finemcp.ToolHandler) *finemcp.Server {
 	t.Helper()
 	s := finemcp.NewServer("srv", "1",
-		finemcp.WithSupportedVersions(v2026, finemcp.ProtocolVersion),
+		finemcp.WithSupportedVersions(v2026, finemcp.HandshakeProtocolVersion),
 		finemcp.WithTaskStore(finemcp.NewTaskStore()))
 	tool, err := finemcp.NewTool("job", h, finemcp.WithTask(finemcp.TaskPrefer))
 	if err != nil {

@@ -13,7 +13,7 @@ Give the server a task store and mark the tools that should run as tasks:
 
 ```go
 s := finemcp.NewServer("jobs", "1.0.0",
-    finemcp.WithSupportedVersions("2026-07-28", finemcp.ProtocolVersion),
+    finemcp.WithSupportedVersions(finemcp.DefaultSupportedVersions()...),
     finemcp.WithTaskStore(finemcp.NewTaskStore()),
 )
 

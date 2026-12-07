@@ -17,7 +17,7 @@ import (
 // The stdio transport carries MCP 2026-07-28 requests unchanged: no
 // initialize, per-request _meta, and multi round-trip requests for input.
 func TestStdio_Stateless(t *testing.T) {
-	s := finemcp.NewServer("stdio", "1", finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+	s := finemcp.NewServer("stdio", "1", finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	tool, _ := finemcp.NewTool("ask", func(ctx context.Context, _ []byte) ([]byte, error) {
 		if _, ok, _ := finemcp.InputResponseFor[finemcp.ElicitationResult](ctx, "q"); !ok {
 			return nil, finemcp.NeedInput(map[string]finemcp.InputRequest{"q": finemcp.ElicitInput(finemcp.ElicitationParams{
@@ -79,7 +79,7 @@ func toJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 // other requests keep working meanwhile, and the stream ends on
 // notifications/cancelled.
 func TestStdio_SubscriptionsListen(t *testing.T) {
-	s := finemcp.NewServer("stdio", "1", finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+	s := finemcp.NewServer("stdio", "1", finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	tool, _ := finemcp.NewTool("t", func(context.Context, []byte) ([]byte, error) { return []byte("x"), nil })
 	_ = s.RegisterTool(tool)
 
@@ -150,7 +150,7 @@ func TestStdio_SubscriptionsListen(t *testing.T) {
 
 // Closing stdin while a stream is open ends it gracefully, with a result.
 func TestStdio_ListenEndsGracefullyOnEOF(t *testing.T) {
-	s := finemcp.NewServer("stdio", "1", finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+	s := finemcp.NewServer("stdio", "1", finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"c","version":"1"}}`
 	in := `{"jsonrpc":"2.0","id":"a","method":"subscriptions/listen","params":{"notifications":{"toolsListChanged":true},` + meta + `}}` + "\n"
 	var out bytes.Buffer

@@ -55,7 +55,7 @@ func NewMockServer() *MockServer {
 func NewInitializedMockServer() *MockServer {
 	m := NewMockServer()
 	m.QueueResponse(finemcp.MethodInitialize, finemcp.InitializeResult{
-		ProtocolVersion: finemcp.ProtocolVersion,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
 		Capabilities:    finemcp.ServerCapabilities{},
 		ServerInfo: finemcp.ProcessInfo{
 			Name:    "mock-server",
