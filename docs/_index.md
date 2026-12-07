@@ -50,7 +50,7 @@ func main() {
 ```bash
 curl -X POST http://localhost:8080 -H "Content-Type: application/json" -d '{
   "jsonrpc": "2.0", "id": 1, "method": "initialize",
-  "params": { "protocolVersion": "2025-03-26", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
+  "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
 }'
 ```
 
@@ -63,8 +63,9 @@ curl -X POST http://localhost:8080 -H "Content-Type: application/json" -d '{
   {{< card link="middleware" title="Middleware" subtitle="Auth, RBAC, caching, rate limiting, and 12 more" >}}
   {{< card link="testing" title="Testing" subtitle="In-process testing with mcptest" >}}
   {{< card link="deployment" title="Deployment" subtitle="Embedding MCP in existing applications" >}}
+  {{< card link="migration" title="Migration" subtitle="Moving to MCP 2026-07-28, the stateless protocol" >}}
 {{< /cards >}}
 
 ## Protocol Version
 
-finemcp implements MCP protocol version **2025-11-25** with backwards compatibility for `2025-03-26` and `2024-11-05`.
+finemcp implements MCP protocol version **2025-11-25** with backwards compatibility for `2025-06-18`, `2025-03-26` and `2024-11-05`, and supports the stateless protocol **2026-07-28** as an opt-in (see [Migration](/docs/migration/stateless-protocol/)).

@@ -35,8 +35,8 @@ s := finemcp.NewServer("my-server", "1.0.0",
 | `WithLifespan(fn)` | nil | Hook called once the server is initialized; use for startup/shutdown logic |
 | `WithResourceSubscriptions()` | disabled | Enable `resources/subscribe` and change notifications |
 | `WithTaskStore(ts)` | nil | Attach a `TaskStore` for spec-compliant async task management |
-| `WithSupportedVersions(v...)` | `2025-11-25`, `2025-03-26`, `2024-11-05` | Override supported protocol versions |
-| `WithMaxSessionTools(n)` | 100 | Max session-scoped tools per session |
+| `WithSupportedVersions(v...)` | `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` | Override supported protocol versions; add `2026-07-28` to enable the stateless protocol |
+| `WithMaxSessionTools(n)` | 100 | Max session-scoped tools per session (handshake connections only) |
 | `WithMaxSessions(n)` | 10000 | Max concurrent sessions |
 | `WithStreamBufferSize(n)` | 16 | Channel buffer size for streaming chunks |
 | `WithMaxNotificationMethods(n)` | 1000 | Max distinct notification methods that can be registered |

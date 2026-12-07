@@ -81,7 +81,7 @@ go run ./06-sampling
 curl -X POST http://localhost:8080 -H "Content-Type: application/json" -d '{
   "jsonrpc": "2.0", "id": 1, "method": "initialize",
   "params": {
-    "protocolVersion": "2025-03-26",
+    "protocolVersion": "2025-11-25",
     "clientInfo": { "name": "curl", "version": "1.0.0" },
     "capabilities": { "sampling": {} }
   }

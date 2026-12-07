@@ -68,7 +68,7 @@ curl http://localhost:8080/health
 # MCP requests go to /mcp
 curl -X POST http://localhost:8080/mcp -H "Content-Type: application/json" -d '{
   "jsonrpc": "2.0", "id": 1, "method": "initialize",
-  "params": { "protocolVersion": "2025-03-26", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
+  "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
 }'
 
 curl -X POST http://localhost:8080/mcp -H "Content-Type: application/json" -d '{

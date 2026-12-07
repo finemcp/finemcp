@@ -8,12 +8,12 @@
 //	websocat ws://localhost:8080
 //
 //	# Then type JSON-RPC messages interactively:
-//	{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"ws-client","version":"1.0.0"},"capabilities":{}}}
+//	{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"ws-client","version":"1.0.0"},"capabilities":{}}}
 //	{"jsonrpc":"2.0","id":2,"method":"tools/list"}
 //	{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hello"}}}
 //
 //	# Or pipe a single message:
-//	echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"ws-client","version":"1.0.0"},"capabilities":{}}}' | websocat ws://localhost:8080
+//	echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"ws-client","version":"1.0.0"},"capabilities":{}}}' | websocat ws://localhost:8080
 package main
 
 import (

@@ -11,7 +11,7 @@
 //	  "id": 1,
 //	  "method": "initialize",
 //	  "params": {
-//	    "protocolVersion": "2025-03-26",
+//	    "protocolVersion": "2025-11-25",
 //	    "clientInfo": { "name": "curl-client", "version": "1.0.0" },
 //	    "capabilities": {}
 //	  }
@@ -24,7 +24,7 @@
 //	  "id": 1,
 //	  "method": "initialize",
 //	  "params": {
-//	    "protocolVersion": "2025-03-26",
+//	    "protocolVersion": "2025-11-25",
 //	    "clientInfo": { "name": "curl-client", "version": "1.0.0" },
 //	    "capabilities": {}
 //	  }
@@ -45,7 +45,7 @@
 //	  "id": 1,
 //	  "method": "initialize",
 //	  "params": {
-//	    "protocolVersion": "2025-03-26",
+//	    "protocolVersion": "2025-11-25",
 //	    "clientInfo": { "name": "curl-client", "version": "1.0.0" },
 //	    "capabilities": {}
 //	  }
