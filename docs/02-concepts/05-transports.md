@@ -36,7 +36,7 @@ curl -X POST http://localhost:8080 -H "Content-Type: application/json" \
 
 ## Streamable HTTP
 
-The modern MCP transport (protocol version 2025-03-26+). Supports sessions via `Mcp-Session-Id` header and streaming via SSE:
+The modern MCP transport (protocol version 2025-03-26+, and the stateless 2026-07-28). Supports sessions via `Mcp-Session-Id` header and streaming via SSE:
 
 ```go
 ctx := context.Background()
@@ -58,6 +58,24 @@ curl -X POST http://localhost:8080 \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 ```
+
+### Stateless requests (2026-07-28)
+
+With MCP 2026-07-28 there is no `initialize` and no `Mcp-Session-Id`. Each POST is self-contained: the protocol version and client capabilities travel in `params._meta`, and the routing headers repeat what is in the body so proxies can route without parsing it:
+
+```bash
+curl -X POST http://localhost:8080 \
+  -H "Content-Type: application/json" \
+  -H "Mcp-Method: tools/call" \
+  -H "Mcp-Name: hello" \
+  -H "Mcp-Protocol-Version: 2026-07-28" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":"hello",
+        "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                 "io.modelcontextprotocol/clientCapabilities":{}}}}'
+```
+
+`Mcp-Name` carries the tool, prompt or resource name (or the task id for `tasks/*`). A header that disagrees with the body is rejected with `-32020`. To receive list-changed notifications, a client opens a `subscriptions/listen` request, which the server answers as an SSE stream (and on stdio as notifications on the same connection). See [Subscriptions](/docs/features/subscriptions/) and the [migration guide](/docs/migration/stateless-protocol/).
 
 ### Server-Push Notifications
 

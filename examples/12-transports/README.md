@@ -24,7 +24,7 @@ transport.StartHTTP(s, ":8080")
 ```bash
 curl -X POST http://localhost:8080 -H "Content-Type: application/json" -d '{
   "jsonrpc": "2.0", "id": 1, "method": "initialize",
-  "params": { "protocolVersion": "2025-03-26", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
+  "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
 }'
 ```
 
@@ -39,7 +39,7 @@ transport.StartStreamable(context.Background(), s, ":8080")
 # Initialize (save Mcp-Session-Id from response headers)
 curl -v -X POST http://localhost:8080 -H "Content-Type: application/json" -d '{
   "jsonrpc": "2.0", "id": 1, "method": "initialize",
-  "params": { "protocolVersion": "2025-03-26", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
+  "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
 }'
 
 # Subsequent requests require the session header
@@ -63,7 +63,7 @@ curl -N http://localhost:8080/sse
 # Terminal 2: Send requests to the message URL from SSE stream
 curl -X POST "<message_url>" -H "Content-Type: application/json" -d '{
   "jsonrpc": "2.0", "id": 1, "method": "initialize",
-  "params": { "protocolVersion": "2025-03-26", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
+  "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "curl", "version": "1.0.0" }, "capabilities": {} }
 }'
 ```
 
@@ -79,7 +79,7 @@ transport.StartWebSocket(s, ":8080")
 websocat ws://localhost:8080
 
 # Type JSON-RPC messages interactively:
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"ws-client","version":"1.0.0"},"capabilities":{}}}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"ws-client","version":"1.0.0"},"capabilities":{}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 ```
 
@@ -91,7 +91,7 @@ Subprocess transport over stdin/stdout:
 transport.ServeStdio(context.Background(), s)
 ```
 ```bash
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"cli","version":"1.0.0"},"capabilities":{}}}' | go run ./12-transports/stdio
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"cli","version":"1.0.0"},"capabilities":{}}}' | go run ./12-transports/stdio
 ```
 
 ## Choosing a Transport
