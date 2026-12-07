@@ -19,7 +19,7 @@ func TestClient_RequestCoalescing_ListToolsSharesWireRequest(t *testing.T) {
 	c, err := client.New(mt, client.Options{
 		ClientInfo:        finemcp.ProcessInfo{Name: "test-client", Version: "1.0.0"},
 		RequestCoalescing: true,
-		CoalescingWindow:  5 * time.Millisecond,
+		CoalescingWindow:  250 * time.Millisecond, // callers start late on slow runners
 	})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)

@@ -3,6 +3,7 @@ package mcptest_test
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"regexp"
 	"testing"
@@ -111,4 +112,13 @@ func TestGolden_StatelessShapes(t *testing.T) {
 	// Unsupported protocol version: -32022 with supported/requested.
 	golden(t, "unsupported_version", ts.RawCall(t, "tools/list", json.RawMessage(`{"_meta":{
 		"io.modelcontextprotocol/protocolVersion":"2099-01-01"}}`)))
+}
+
+func TestGoldenFile_IgnoresCRLFCheckout(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "crlf.golden")
+	if err := os.WriteFile(path, []byte("a\r\nb\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mcptest.GoldenFile(t, path, []byte("a\nb\n"))
 }

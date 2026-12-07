@@ -656,6 +656,8 @@ func GoldenFile(t *testing.T, path string, got []byte) {
 		t.Fatalf("mcptest: read golden %q: %v", path, err)
 	}
 
+	// A checkout with autocrlf (Windows) rewrites line endings in the file.
+	existing = bytes.ReplaceAll(existing, []byte("\r\n"), []byte("\n"))
 	if !bytes.Equal(existing, got) {
 		t.Errorf("golden file mismatch %q:\n  want: %s\n   got: %s", path, formatJSON(existing), formatJSON(got))
 	}
