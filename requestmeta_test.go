@@ -13,7 +13,7 @@ const v2026 = "2026-07-28"
 
 func statelessServer() *Server {
 	return NewServer("test", "1.0",
-		WithSupportedVersions(v2026, ProtocolVersion))
+		WithSupportedVersions(v2026, HandshakeProtocolVersion))
 }
 
 func metaParams(version any, caps any, extra map[string]any) map[string]any {
@@ -55,7 +55,7 @@ func TestRequestMeta_WithoutMetaStillRequiresInitialize(t *testing.T) {
 }
 
 func TestRequestMeta_UnsupportedVersion(t *testing.T) {
-	s := NewServer("test", "1.0") // default list: no 2026-07-28
+	s := NewServer("test", "1.0", WithSupportedVersions(HandshakeProtocolVersion)) // no 2026-07-28
 	resp := call(t, s, "tools/list", metaParams(v2026, map[string]any{}, nil))
 	if resp.Error == nil || resp.Error.Code != ErrCodeUnsupportedProtocolVersion {
 		t.Fatalf("want -32022, got %+v", resp.Error)
@@ -160,7 +160,7 @@ func TestRequestMeta_DoesNotMutateServerState(t *testing.T) {
 
 func TestRequestMeta_OlderVersionInMetaUsesHandshake(t *testing.T) {
 	s := statelessServer()
-	resp := call(t, s, "tools/list", metaParams(ProtocolVersion, nil, nil))
+	resp := call(t, s, "tools/list", metaParams(HandshakeProtocolVersion, nil, nil))
 	if resp.Error == nil || resp.Error.Code != ErrCodeInvalidRequest {
 		t.Fatalf("2025 version in _meta must still need initialize, got %+v", resp.Error)
 	}
@@ -184,7 +184,7 @@ func resultMap(t *testing.T, resp *JSONRPCResponse) map[string]json.RawMessage {
 
 func TestResultDecoration_CacheableMethods(t *testing.T) {
 	s := NewServer("test", "1.0",
-		WithSupportedVersions(v2026, ProtocolVersion), WithCacheTTL(30*time.Second))
+		WithSupportedVersions(v2026, HandshakeProtocolVersion), WithCacheTTL(30*time.Second))
 	p := metaParams(v2026, map[string]any{}, nil)
 	for _, method := range []string{"tools/list", "prompts/list", "resources/list", "resources/templates/list"} {
 		m := resultMap(t, call(t, s, method, p))
@@ -201,7 +201,7 @@ func TestResultDecoration_CacheableMethods(t *testing.T) {
 }
 
 func TestResultDecoration_ResourcesRead(t *testing.T) {
-	s := NewServer("test", "1.0", WithSupportedVersions(v2026, ProtocolVersion))
+	s := NewServer("test", "1.0", WithSupportedVersions(v2026, HandshakeProtocolVersion))
 	r, err := NewResource("file:///a.txt", "a", func(ctx context.Context, uri string) ([]ResourceContent, error) {
 		text := "hi"
 		return []ResourceContent{{URI: uri, Text: &text}}, nil
@@ -223,7 +223,7 @@ func TestResultDecoration_ResourcesRead(t *testing.T) {
 }
 
 func TestResultDecoration_NonCacheableOnlyGetsResultType(t *testing.T) {
-	s := NewServer("test", "1.0", WithSupportedVersions(v2026, ProtocolVersion))
+	s := NewServer("test", "1.0", WithSupportedVersions(v2026, HandshakeProtocolVersion))
 	tool, _ := NewTool("echo", func(ctx context.Context, _ []byte) ([]byte, error) { return []byte(`"x"`), nil })
 	_ = s.RegisterTool(tool)
 	p := metaParams(v2026, map[string]any{}, nil)
@@ -248,7 +248,7 @@ func TestResultDecoration_NotAppliedToHandshakeClients(t *testing.T) {
 }
 
 func TestResultDecoration_ErrorsUntouched(t *testing.T) {
-	s := NewServer("test", "1.0", WithSupportedVersions(v2026, ProtocolVersion))
+	s := NewServer("test", "1.0", WithSupportedVersions(v2026, HandshakeProtocolVersion))
 	p := metaParams(v2026, map[string]any{}, nil)
 	p["name"] = "missing"
 	resp := call(t, s, "tools/call", p)
@@ -258,7 +258,7 @@ func TestResultDecoration_ErrorsUntouched(t *testing.T) {
 }
 
 func TestResultDecoration_PrivateScopeWhenAuthConfigured(t *testing.T) {
-	s := NewServer("test", "1.0", WithSupportedVersions(v2026, ProtocolVersion))
+	s := NewServer("test", "1.0", WithSupportedVersions(v2026, HandshakeProtocolVersion))
 	s.SetAuthChecker(func(ctx context.Context) error { return nil })
 	m := resultMap(t, call(t, s, "tools/list", metaParams(v2026, map[string]any{}, nil)))
 	if string(m["cacheScope"]) != `"private"` {
@@ -267,7 +267,7 @@ func TestResultDecoration_PrivateScopeWhenAuthConfigured(t *testing.T) {
 }
 
 func TestResultDecoration_ServerInfoInMeta(t *testing.T) {
-	s := NewServer("srv", "3.1", WithSupportedVersions(v2026, ProtocolVersion))
+	s := NewServer("srv", "3.1", WithSupportedVersions(v2026, HandshakeProtocolVersion))
 	m := resultMap(t, call(t, s, "tools/list", metaParams(v2026, map[string]any{}, nil)))
 	var meta map[string]struct{ Name, Version string }
 	if err := json.Unmarshal(m["_meta"], &meta); err != nil {
@@ -279,7 +279,7 @@ func TestResultDecoration_ServerInfoInMeta(t *testing.T) {
 }
 
 func TestResultDecoration_ServerInfoKeepsHandlerMeta(t *testing.T) {
-	s := NewServer("srv", "1", WithSupportedVersions(v2026, ProtocolVersion))
+	s := NewServer("srv", "1", WithSupportedVersions(v2026, HandshakeProtocolVersion))
 	tool, _ := NewTool("t", func(ctx context.Context, _ []byte) ([]byte, error) {
 		SetResponseMeta(ctx, "custom", "yes")
 		return []byte(`"x"`), nil
@@ -391,7 +391,7 @@ func TestToolInfo_OutputSchema(t *testing.T) {
 
 func TestStatelessCapabilitiesGateSamplingAndElicitation(t *testing.T) {
 	var samplingErr, elicitErr error
-	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion))
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", HandshakeProtocolVersion))
 	tool, _ := NewTool("probe", func(ctx context.Context, _ []byte) ([]byte, error) {
 		_, samplingErr = s.CreateMessage(ctx, CreateMessageParams{})
 		_, elicitErr = s.ElicitUser(ctx, ElicitationParams{Message: "m"})
@@ -423,7 +423,7 @@ func TestStatelessCapabilitiesGateSamplingAndElicitation(t *testing.T) {
 }
 
 func TestStatelessRequestsAreNotTrackedByID(t *testing.T) {
-	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", ProtocolVersion))
+	s := NewServer("t", "1", WithSupportedVersions("2026-07-28", HandshakeProtocolVersion))
 	var during int
 	tool, _ := NewTool("probe", func(_ context.Context, _ []byte) ([]byte, error) {
 		s.requestsMu.Lock()

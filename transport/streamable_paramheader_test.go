@@ -26,7 +26,7 @@ var regionSchema = map[string]any{
 func paramHeaderServer(t *testing.T) (*finemcp.Server, *httptest.Server) {
 	t.Helper()
 	s := finemcp.NewServer("test", "1.0",
-		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	tool, err := finemcp.NewTool("deploy", func(_ context.Context, in []byte) ([]byte, error) {
 		return []byte("deployed"), nil
 	}, finemcp.WithInputSchema(regionSchema))
@@ -207,7 +207,7 @@ func TestStreamable_ProtocolVersionHeader(t *testing.T) {
 	}{
 		"matching": {statelessVersion, http.StatusOK},
 		"absent":   {"", http.StatusOK},
-		"mismatch": {finemcp.ProtocolVersion, http.StatusBadRequest},
+		"mismatch": {finemcp.HandshakeProtocolVersion, http.StatusBadRequest},
 	} {
 		resp, out := postWithHeaders(t, ts.URL, body, base(tc.version))
 		if resp.StatusCode != tc.status {

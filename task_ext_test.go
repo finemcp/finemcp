@@ -13,7 +13,7 @@ var taskCaps = map[string]any{"extensions": map[string]any{ExtensionTasks: map[s
 
 func extTaskServer(t *testing.T, mode TaskMode, h ToolHandler) *Server {
 	t.Helper()
-	s := NewServer("t", "1", WithSupportedVersions(v2026, ProtocolVersion), WithTaskStore(NewTaskStore()))
+	s := NewServer("t", "1", WithSupportedVersions(v2026, HandshakeProtocolVersion), WithTaskStore(NewTaskStore()))
 	tool, err := NewTool("job", h, WithTask(mode))
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +258,7 @@ func TestTaskExt_ExpiredTaskIsGone(t *testing.T) {
 
 func TestTaskExt_LegacyHandlersIgnoreExtensionTasks(t *testing.T) {
 	store := NewTaskStore()
-	s := NewServer("t", "1", WithSupportedVersions(v2026, ProtocolVersion), WithTaskStore(store))
+	s := NewServer("t", "1", WithSupportedVersions(v2026, HandshakeProtocolVersion), WithTaskStore(store))
 	_, id, err := store.submitExt("")
 	if err != nil {
 		t.Fatal(err)

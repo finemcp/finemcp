@@ -56,6 +56,20 @@ var (
 	ErrProtocolVersion = errors.New("client: no compatible protocol version")
 )
 
+// ErrSubscribeStateless is returned by SubscribeResource and UnsubscribeResource
+// on a 2026-07-28 connection, which has no per-connection subscriptions. Use
+// [Client.Listen] with SubscriptionFilter.ResourceSubscriptions, or pin
+// Options.ProtocolVersion to finemcp.HandshakeProtocolVersion.
+var ErrSubscribeStateless = errors.New("client: resources/subscribe does not exist in MCP 2026-07-28; use Listen with SubscriptionFilter.ResourceSubscriptions, or pin Options.ProtocolVersion to finemcp.HandshakeProtocolVersion")
+
+// HandshakeOnlyTransport may be implemented by a [Transport] that cannot carry
+// MCP 2026-07-28 requests (a legacy session transport, or a test double that
+// only implements initialize). A client using such a transport with no
+// explicit Options.ProtocolVersion speaks the handshake protocol.
+type HandshakeOnlyTransport interface {
+	HandshakeOnly() bool
+}
+
 // ResponseError wraps a JSON-RPC error received from the server.
 type ResponseError struct {
 	Code    int
@@ -373,7 +387,11 @@ func New(tr Transport, opts Options) (*Client, error) {
 		opts.ClientInfo.Version = "0.0.0"
 	}
 	if opts.ProtocolVersion == "" {
-		opts.ProtocolVersion = finemcp.ProtocolVersion
+		if ho, ok := tr.(HandshakeOnlyTransport); ok && ho.HandshakeOnly() {
+			opts.ProtocolVersion = finemcp.HandshakeProtocolVersion
+		} else {
+			opts.ProtocolVersion = finemcp.ProtocolVersion
+		}
 	}
 
 	// Auto-declare capabilities based on provided handlers.
@@ -496,6 +514,8 @@ func (c *Client) Initialize(ctx context.Context) (*finemcp.InitializeResult, err
 	c.readStarted.Store(true)
 	go c.reconnectLoop()
 
+	var discoverErr error // why discovery was skipped, kept for the fallback's error
+
 	// MCP 2026-07-28: discover the server instead of running the handshake.
 	// Servers that predate it answer with method-not-found or not-initialized;
 	// the client then falls back to the initialize handshake below.
@@ -509,6 +529,7 @@ func (c *Client) Initialize(ctx context.Context) (*finemcp.InitializeResult, err
 			c.observability.recordRPCMetrics(ctx, method, time.Since(startTime), nil)
 			return res, nil
 		}
+		discoverErr = derr
 		if !errors.Is(derr, errDiscoverUnavailable) {
 			_ = c.transport.Close()
 			c.observability.setSpanError(ctx, derr)
@@ -517,9 +538,11 @@ func (c *Client) Initialize(ctx context.Context) (*finemcp.InitializeResult, err
 		}
 	}
 
-	// Send initialize request.
+	// Send initialize request. The handshake cannot negotiate a stateless
+	// version, so a client that wanted one asks for the newest handshake
+	// version instead.
 	params := finemcp.InitializeParams{
-		ProtocolVersion: c.opts.ProtocolVersion,
+		ProtocolVersion: c.handshakeVersion(),
 		Capabilities:    c.opts.Capabilities,
 		ClientInfo:      c.opts.ClientInfo,
 	}
@@ -529,6 +552,11 @@ func (c *Client) Initialize(ctx context.Context) (*finemcp.InitializeResult, err
 		_ = c.transport.Close()
 		c.observability.setSpanError(ctx, err)
 		c.observability.recordRPCMetrics(ctx, method, time.Since(startTime), err)
+		if discoverErr != nil {
+			// The server may be stateless-capable but unreachable or refusing
+			// us (auth, outage): keep the first failure visible.
+			err = fmt.Errorf("%w (after %w)", err, discoverErr)
+		}
 		return nil, fmt.Errorf("client: initialize: %w", err)
 	}
 
@@ -974,6 +1002,9 @@ func (c *Client) SubscribeResource(ctx context.Context, params finemcp.Subscribe
 	if err := c.requireInit(); err != nil {
 		return err
 	}
+	if c.stateless.Load() {
+		return ErrSubscribeStateless
+	}
 
 	method := "resources.subscribe"
 
@@ -1001,6 +1032,9 @@ func (c *Client) SubscribeResource(ctx context.Context, params finemcp.Subscribe
 func (c *Client) UnsubscribeResource(ctx context.Context, params finemcp.SubscribeParams) error {
 	if err := c.requireInit(); err != nil {
 		return err
+	}
+	if c.stateless.Load() {
+		return ErrSubscribeStateless
 	}
 
 	method := "resources.unsubscribe"
@@ -1834,6 +1868,16 @@ func (c *Client) reconnectTransport(ctx context.Context) error {
 	return nil
 }
 
+// handshakeVersion is the protocol version an initialize request asks for.
+// The handshake cannot negotiate a stateless version, so a client that wanted
+// one asks for the newest handshake version instead.
+func (c *Client) handshakeVersion() string {
+	if finemcp.IsStatelessVersion(c.opts.ProtocolVersion) {
+		return finemcp.HandshakeProtocolVersion
+	}
+	return c.opts.ProtocolVersion
+}
+
 // reinitializeSession performs the full MCP initialize handshake after reconnection.
 // This function must handle receiving the response directly since readLoopCore is not running.
 func (c *Client) reinitializeSession(ctx context.Context, savedState *sessionState) error {
@@ -1842,7 +1886,7 @@ func (c *Client) reinitializeSession(ctx context.Context, savedState *sessionSta
 	}
 	// Send initialize request
 	params := finemcp.InitializeParams{
-		ProtocolVersion: c.opts.ProtocolVersion,
+		ProtocolVersion: c.handshakeVersion(),
 		Capabilities:    c.opts.Capabilities,
 		ClientInfo:      c.opts.ClientInfo,
 	}

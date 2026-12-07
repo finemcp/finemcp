@@ -24,7 +24,7 @@ const statelessVersion = "2026-07-28"
 func statelessTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	s := finemcp.NewServer("test", "1.0",
-		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	tool, _ := finemcp.NewTool("ping", func(_ context.Context, _ []byte) ([]byte, error) {
 		return []byte("pong"), nil
 	})
@@ -181,7 +181,7 @@ func TestStreamable_ClientDowngradesAgainstHandshakeServer(t *testing.T) {
 func progressServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	s := finemcp.NewServer("test", "1.0",
-		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	var srv = s
 	tool, _ := finemcp.NewTool("work", func(ctx context.Context, _ []byte) ([]byte, error) {
 		finemcp.ReportProgress(ctx, 1, 2)
@@ -338,7 +338,7 @@ func TestStreamable_HandshakeClientSendsProtocolVersionHeader(t *testing.T) {
 // tasks/get, tasks/update and tasks/cancel route on Mcp-Name = params.taskId.
 func TestStreamable_TasksExtensionOverHTTP(t *testing.T) {
 	s := finemcp.NewServer("test", "1.0",
-		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion),
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion),
 		finemcp.WithTaskStore(finemcp.NewTaskStore()))
 	tool, _ := finemcp.NewTool("job", func(context.Context, []byte) ([]byte, error) {
 		return []byte("over http"), nil
@@ -391,7 +391,7 @@ func TestStreamable_TasksExtensionOverHTTP(t *testing.T) {
 // A client opens subscriptions/listen over HTTP and receives list-changed
 // notifications on it; Close ends the stream.
 func TestStreamable_ClientListen(t *testing.T) {
-	s := finemcp.NewServer("test", "1.0", finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+	s := finemcp.NewServer("test", "1.0", finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	ts := httptest.NewServer(transport.StreamableHandler(s))
 	t.Cleanup(ts.Close)
 
@@ -464,7 +464,8 @@ func TestClient_ListenNeedsStatelessVersion(t *testing.T) {
 	s := finemcp.NewServer("test", "1.0")
 	ts := httptest.NewServer(transport.StreamableHandler(s))
 	t.Cleanup(ts.Close)
-	c, _ := client.New(streamable.New(streamable.Config{URL: ts.URL}), client.Options{})
+	c, _ := client.New(streamable.New(streamable.Config{URL: ts.URL}),
+		client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	t.Cleanup(func() { _ = c.Close() })
 	if _, err := c.Initialize(context.Background()); err != nil {
 		t.Fatal(err)

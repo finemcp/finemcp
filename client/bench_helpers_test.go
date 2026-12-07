@@ -142,7 +142,8 @@ func newBenchClient(b *testing.B) (*client.Client, func()) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
 	})
 	if err != nil {
 		b.Fatalf("newBenchClient: client.New: %v", err)
@@ -176,7 +177,8 @@ func newBenchClientWithResponse(b *testing.B, toolCallResult finemcp.CallToolRes
 	tr.setResponse(finemcp.MethodToolsCall, toolCallResult)
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
 	})
 	if err != nil {
 		b.Fatalf("newBenchClientWithResponse: client.New: %v", err)

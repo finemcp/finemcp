@@ -228,7 +228,8 @@ func createTestClient(t *testing.T, ps *paginationServer) (*client.Client, *http
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "pagination-test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "pagination-test-client", Version: "1.0"},
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)

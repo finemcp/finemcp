@@ -13,7 +13,7 @@ import (
 
 func mrtrServer(t *testing.T, runs *atomic.Int32) *finemcp.Server {
 	t.Helper()
-	s := finemcp.NewServer("srv", "1", finemcp.WithSupportedVersions(v2026, finemcp.ProtocolVersion))
+	s := finemcp.NewServer("srv", "1", finemcp.WithSupportedVersions(v2026, finemcp.HandshakeProtocolVersion))
 	tool, err := finemcp.NewTool("delete", func(ctx context.Context, _ []byte) ([]byte, error) {
 		runs.Add(1)
 		got, ok, err := finemcp.InputResponseFor[finemcp.ElicitationResult](ctx, "confirm")

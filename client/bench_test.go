@@ -131,7 +131,8 @@ func BenchmarkInitialize(b *testing.B) {
 			ServerInfo:      finemcp.ProcessInfo{Name: "bench-server", Version: "1.0.0"},
 		})
 		c, err := client.New(tr, client.Options{
-			ClientInfo: finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
+			ProtocolVersion: finemcp.HandshakeProtocolVersion,
+			ClientInfo:      finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
 		})
 		if err != nil {
 			b.Fatalf("client.New: %v", err)
@@ -292,7 +293,8 @@ func BenchmarkCallTool_WithCaching_Hit(b *testing.B) {
 	})
 
 	c, err := client.New(cachedTr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
 	})
 	if err != nil {
 		b.Fatalf("client.New: %v", err)
@@ -342,7 +344,8 @@ func BenchmarkCallTool_WithCaching_Miss(b *testing.B) {
 	})
 
 	c, err := client.New(cachedTr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
 	})
 	if err != nil {
 		b.Fatalf("client.New: %v", err)
@@ -387,7 +390,8 @@ func BenchmarkListTools_WithCaching_Hit(b *testing.B) {
 	})
 
 	c, err := client.New(cachedTr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "bench-client", Version: "1.0.0"},
 	})
 	if err != nil {
 		b.Fatalf("client.New: %v", err)

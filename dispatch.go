@@ -325,10 +325,15 @@ func (s *Server) handleInitialize(ctx context.Context, req *JSONRPCRequest) (*JS
 		return NewErrorResponse(req.ID, ErrCodeInvalidParams, "protocolVersion is required"), nil
 	}
 
-	// Negotiate the protocol version.
-	// If the client's requested version is in our supported set, use it.
-	// Otherwise, offer our latest (preferred) version.
+	// Negotiate the protocol version. If the client's requested version is a
+	// supported handshake version, use it; otherwise offer our newest
+	// handshake version.
 	negotiated := s.negotiateVersion(params.ProtocolVersion)
+	if negotiated == "" {
+		// Only stateless versions are enabled: there is nothing to negotiate.
+		s.initSessions.Delete(sessionID)
+		return s.unsupportedVersionResponse(req.ID, params.ProtocolVersion), nil
+	}
 
 	// The negotiated version and client capabilities are server-wide, so only
 	// the first handshake records them; later clients cannot overwrite them.
@@ -439,25 +444,27 @@ func (s *Server) handleServerDiscover(ctx context.Context, req *JSONRPCRequest) 
 	}), nil
 }
 
-// negotiateVersion returns the protocol version to use for this session.
-// If the client's requested version is in the server's supported set, it
-// is returned as-is (exact match). Otherwise the server's preferred version
-// (first in supportedVersions) is returned.
-//
-// supportedVersions should never be empty given NewServer's default and
-// WithSupportedVersions' panic guard, but we fall back to the ProtocolVersion
-// constant as a safety net.
+// negotiateVersion returns the protocol version for an initialize handshake.
+// If the client's requested version is a supported handshake version, it is
+// returned as-is. Otherwise the newest supported handshake version is
+// returned: initialize cannot negotiate a stateless version, which has no
+// handshake. Clients of the stateless protocol use server/discover instead.
+// It returns "" when the server supports no handshake version.
 func (s *Server) negotiateVersion(clientVersion string) string {
-	for _, v := range s.supportedVersions {
-		if v == clientVersion {
-			return v
+	if !isStatelessVersion(clientVersion) {
+		for _, v := range s.supportedVersions {
+			if v == clientVersion {
+				return v
+			}
 		}
 	}
-	// Client requested an unsupported version — fall back to our latest.
-	if len(s.supportedVersions) > 0 {
-		return s.supportedVersions[0]
+	newest := ""
+	for _, v := range s.supportedVersions {
+		if !isStatelessVersion(v) && v > newest {
+			newest = v
+		}
 	}
-	return ProtocolVersion
+	return newest
 }
 
 // handlePaginatedList is a generic helper that handles cursor-based pagination

@@ -327,7 +327,8 @@ func TestReconnect_DisabledByDefault(t *testing.T) {
 	tr.autoRespond(t)
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		// Reconnect is nil (disabled by default)
 	})
 	if err != nil {
@@ -366,7 +367,8 @@ func TestReconnect_SuccessfulReconnection(t *testing.T) {
 	var reconnectingAttempt atomic.Int32
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: 3,
@@ -430,7 +432,8 @@ func TestReconnect_MaxRetriesEnforced(t *testing.T) {
 	var failedCalled atomic.Bool
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: maxRetries,
@@ -490,7 +493,8 @@ func TestReconnect_MultipleDisconnects(t *testing.T) {
 	var reconnectedCount atomic.Int32
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: 5,
@@ -551,7 +555,8 @@ func TestReconnect_ExponentialBackoff(t *testing.T) {
 	var mu sync.Mutex
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: maxRetries,
@@ -631,7 +636,8 @@ func TestReconnect_StatePreservation(t *testing.T) {
 	var reconnectedCalled atomic.Bool
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: 3,
@@ -757,7 +763,8 @@ func TestReconnect_PendingRequestHandling(t *testing.T) {
 	}()
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: 3,
@@ -810,7 +817,8 @@ func TestReconnect_ConcurrentRequestSafety(t *testing.T) {
 	var reconnectedCalled atomic.Bool
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: 5,

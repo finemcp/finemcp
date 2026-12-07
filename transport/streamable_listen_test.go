@@ -104,7 +104,7 @@ func expectNoEvent(t *testing.T, ch <-chan listenEvent) {
 func listenServer(t *testing.T, opts ...finemcp.ServerOption) (*httptest.Server, *finemcp.Server) {
 	t.Helper()
 	opts = append([]finemcp.ServerOption{
-		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion),
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion),
 	}, opts...)
 	s := finemcp.NewServer("test", "1.0", opts...)
 	ts := httptest.NewServer(transport.StreamableHandler(s))
@@ -220,7 +220,7 @@ func TestListen_RequiresMcpMethodHeader(t *testing.T) {
 }
 
 func TestListen_RejectedWithoutStreamingTransport(t *testing.T) {
-	s := finemcp.NewServer("test", "1.0", finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+	s := finemcp.NewServer("test", "1.0", finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	resp, err := s.HandleMessage(context.Background(), []byte(statelessBody("subscriptions/listen",
 		map[string]any{"notifications": map[string]any{}})))
 	if err != nil {
@@ -233,7 +233,7 @@ func TestListen_RejectedWithoutStreamingTransport(t *testing.T) {
 
 func TestListen_OldSubscribeMethodsRemovedForStateless(t *testing.T) {
 	s := finemcp.NewServer("test", "1.0", finemcp.WithResourceSubscriptions(),
-		finemcp.WithSupportedVersions(statelessVersion, finemcp.ProtocolVersion))
+		finemcp.WithSupportedVersions(statelessVersion, finemcp.HandshakeProtocolVersion))
 	for _, m := range []string{"resources/subscribe", "resources/unsubscribe"} {
 		resp, _ := s.HandleMessage(context.Background(), []byte(statelessBody(m, map[string]any{"uri": "file:///a"})))
 		if resp.Error == nil || resp.Error.Code != finemcp.ErrCodeMethodNotFound {

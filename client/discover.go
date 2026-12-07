@@ -39,7 +39,7 @@ func (c *Client) initializeStateless(ctx context.Context) (*finemcp.InitializeRe
 		if ctx.Err() != nil {
 			return nil, err
 		}
-		return nil, errDiscoverUnavailable
+		return nil, fmt.Errorf("%w: %w", errDiscoverUnavailable, err)
 	}
 	if !slices.Contains(d.SupportedVersions, c.opts.ProtocolVersion) {
 		// Downgrade: the initialize handshake lets the server pick a version

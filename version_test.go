@@ -32,6 +32,26 @@ func TestNegotiateVersion_ExactMatch_Middle(t *testing.T) {
 	}
 }
 
+func TestNegotiateVersion_StatelessVersionIsNotNegotiated(t *testing.T) {
+	s := NewServer("test", "1.0")
+	if got := s.negotiateVersion("2026-07-28"); got != HandshakeProtocolVersion {
+		t.Errorf("negotiateVersion(2026-07-28) = %q, want %q", got, HandshakeProtocolVersion)
+	}
+	only := NewServer("test", "1.0", WithSupportedVersions("2026-07-28"))
+	if got := only.negotiateVersion("2020-01-01"); got != "" {
+		t.Errorf("negotiateVersion with only a stateless version = %q, want none", got)
+	}
+	// initialize against such a server is refused with -32022, not answered
+	// with a version the server does not list.
+	resp := call(t, only, "initialize", map[string]any{
+		"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "t", "version": "1"},
+	})
+	if resp.Error == nil || resp.Error.Code != ErrCodeUnsupportedProtocolVersion {
+		t.Errorf("initialize on a stateless-only server: want -32022, got %+v", resp.Error)
+	}
+}
+
 func TestNegotiateVersion_Unsupported_FallsBackToLatest(t *testing.T) {
 	s := NewServer("test", "1.0")
 	got := s.negotiateVersion("2020-01-01")
@@ -169,7 +189,7 @@ func TestNegotiatedVersion_AfterInit(t *testing.T) {
 func TestHandleMessage_Initialize_ExactMatch(t *testing.T) {
 	s := NewServer("test", "1.0")
 	data := jsonrpcReq(1, "initialize", map[string]any{
-		"protocolVersion": ProtocolVersion,
+		"protocolVersion": HandshakeProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "test", "version": "0.1"},
 	})
@@ -186,8 +206,8 @@ func TestHandleMessage_Initialize_ExactMatch(t *testing.T) {
 	var result InitializeResult
 	json.Unmarshal(raw, &result)
 
-	if result.ProtocolVersion != ProtocolVersion {
-		t.Errorf("protocolVersion = %q, want %q", result.ProtocolVersion, ProtocolVersion)
+	if result.ProtocolVersion != HandshakeProtocolVersion {
+		t.Errorf("protocolVersion = %q, want %q", result.ProtocolVersion, HandshakeProtocolVersion)
 	}
 }
 
@@ -232,8 +252,8 @@ func TestHandleMessage_Initialize_UnsupportedVersion(t *testing.T) {
 	json.Unmarshal(raw, &result)
 
 	// Server should respond with its latest version for unsupported requests.
-	if result.ProtocolVersion != ProtocolVersion {
-		t.Errorf("protocolVersion = %q, want %q (latest)", result.ProtocolVersion, ProtocolVersion)
+	if result.ProtocolVersion != HandshakeProtocolVersion {
+		t.Errorf("protocolVersion = %q, want %q (latest)", result.ProtocolVersion, HandshakeProtocolVersion)
 	}
 }
 
@@ -255,8 +275,8 @@ func TestHandleMessage_Initialize_FutureVersion(t *testing.T) {
 	json.Unmarshal(raw, &result)
 
 	// Future version not in the set — should fall back to latest.
-	if result.ProtocolVersion != ProtocolVersion {
-		t.Errorf("protocolVersion = %q, want %q (latest)", result.ProtocolVersion, ProtocolVersion)
+	if result.ProtocolVersion != HandshakeProtocolVersion {
+		t.Errorf("protocolVersion = %q, want %q (latest)", result.ProtocolVersion, HandshakeProtocolVersion)
 	}
 }
 
@@ -411,7 +431,7 @@ func TestDefaultSupportedVersions_ContainsLatest(t *testing.T) {
 }
 
 func TestDefaultSupportedVersions_HasAllKnownVersions(t *testing.T) {
-	expected := []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+	expected := []string{"2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 	versions := DefaultSupportedVersions()
 	if len(versions) != len(expected) {
 		t.Fatalf("DefaultSupportedVersions length = %d, want %d", len(versions), len(expected))
@@ -490,12 +510,26 @@ func TestHandleMessage_Initialize_AllSupportedVersions(t *testing.T) {
 			var result InitializeResult
 			json.Unmarshal(raw, &result)
 
-			if result.ProtocolVersion != version {
-				t.Errorf("protocolVersion = %q, want %q", result.ProtocolVersion, version)
+			// initialize negotiates handshake versions only; the stateless
+			// version has no handshake and falls back to the newest one.
+			want := version
+			if IsStatelessVersion(version) {
+				want = HandshakeProtocolVersion
 			}
-			if s.NegotiatedVersion() != version {
-				t.Errorf("NegotiatedVersion = %q, want %q", s.NegotiatedVersion(), version)
+			if result.ProtocolVersion != want {
+				t.Errorf("protocolVersion = %q, want %q", result.ProtocolVersion, want)
+			}
+			if s.NegotiatedVersion() != want {
+				t.Errorf("NegotiatedVersion = %q, want %q", s.NegotiatedVersion(), want)
 			}
 		})
+	}
+}
+
+func TestNegotiateVersion_PicksNewestHandshakeRegardlessOfListOrder(t *testing.T) {
+	s := NewServer("test", "1.0")
+	s.supportedVersions = []string{"2025-03-26", "2026-07-28", "2025-11-25"} // hand-built, unsorted
+	if got := s.negotiateVersion("2099-01-01"); got != "2025-11-25" {
+		t.Errorf("negotiateVersion = %q, want 2025-11-25", got)
 	}
 }

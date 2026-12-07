@@ -480,8 +480,9 @@ func TestDiscoverWorksWithoutInitialize(t *testing.T) {
 	mcptest.AssertResultType(t, resp, "complete")
 }
 
-func TestStatelessCallRejectedWithoutOptIn(t *testing.T) {
-	ts := mcptest.NewServer(t)
+func TestStatelessCallRejectedWhenVersionDisabled(t *testing.T) {
+	ts := mcptest.NewServer(t, mcptest.WithServerOption(
+		finemcp.WithSupportedVersions(finemcp.HandshakeProtocolVersion)))
 	resp := ts.StatelessCall(t, "tools/list", nil)
 	mcptest.AssertError(t, resp, finemcp.ErrCodeUnsupportedProtocolVersion, "unsupported protocol version")
 }

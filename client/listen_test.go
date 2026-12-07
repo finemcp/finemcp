@@ -12,7 +12,7 @@ import (
 
 func listenServer() *finemcp.Server {
 	return finemcp.NewServer("srv", "1",
-		finemcp.WithSupportedVersions(v2026, finemcp.ProtocolVersion),
+		finemcp.WithSupportedVersions(v2026, finemcp.HandshakeProtocolVersion),
 		finemcp.WithResourceSubscriptions())
 }
 
@@ -134,7 +134,7 @@ func TestClient_ListenOnClosedClient(t *testing.T) {
 
 func TestClient_ListenNeedsHandshakeFreeVersion(t *testing.T) {
 	s := listenServer()
-	c, err := client.New(newInproc(s), client.Options{}) // 2025-11-25 handshake
+	c, err := client.New(newInproc(s), client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	if err != nil {
 		t.Fatal(err)
 	}

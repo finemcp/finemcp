@@ -35,7 +35,7 @@ s := finemcp.NewServer("my-server", "1.0.0",
 | `WithLifespan(fn)` | nil | Hook called once the server is initialized; use for startup/shutdown logic |
 | `WithResourceSubscriptions()` | disabled | Enable `resources/subscribe` and change notifications |
 | `WithTaskStore(ts)` | nil | Attach a `TaskStore` for spec-compliant async task management |
-| `WithSupportedVersions(v...)` | `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` | Override supported protocol versions; add `2026-07-28` to enable the stateless protocol |
+| `WithSupportedVersions(v...)` | `2026-07-28`, `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` | Override supported protocol versions; leave out `2026-07-28` to serve handshake clients only |
 | `WithMaxSessionTools(n)` | 100 | Max session-scoped tools per session (handshake connections only) |
 | `WithMaxSessions(n)` | 10000 | Max concurrent sessions |
 | `WithStreamBufferSize(n)` | 16 | Channel buffer size for streaming chunks |
@@ -152,7 +152,7 @@ Each session allows exactly one `initialize` call. Subsequent initialize calls r
 ```go
 s.Name()               // "my-server"
 s.Version()            // "1.0.0"
-s.NegotiatedVersion()  // "2025-11-25" (after initialization)
+s.NegotiatedVersion()  // "2025-11-25" (after an initialize handshake; stateless requests negotiate nothing)
 ```
 
 ## Shutdown

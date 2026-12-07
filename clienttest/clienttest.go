@@ -55,7 +55,7 @@ func NewMockServer() *MockServer {
 func NewInitializedMockServer() *MockServer {
 	m := NewMockServer()
 	m.QueueResponse(finemcp.MethodInitialize, finemcp.InitializeResult{
-		ProtocolVersion: finemcp.ProtocolVersion,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
 		Capabilities:    finemcp.ServerCapabilities{},
 		ServerInfo: finemcp.ProcessInfo{
 			Name:    "mock-server",
@@ -215,6 +215,15 @@ func (m *MockServer) addRequest(r Request) {
 // Transport implements client.Transport for MockServer.
 type Transport struct {
 	server *MockServer
+}
+
+// HandshakeOnly reports whether the mock speaks only the initialize handshake:
+// true unless a response for server/discover was queued. A client with no
+// explicit ProtocolVersion then uses the handshake instead of discovering.
+func (t *Transport) HandshakeOnly() bool {
+	t.server.mu.Lock()
+	defer t.server.mu.Unlock()
+	return len(t.server.queued[finemcp.MethodServerDiscover]) == 0
 }
 
 // Start starts the in-memory transport.

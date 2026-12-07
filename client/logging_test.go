@@ -71,8 +71,9 @@ func TestLogging_RequestResponse(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
-		Logger:     logger,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		Logger:          logger,
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -163,8 +164,9 @@ func TestLogging_ErrorResponse(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
-		Logger:     logger,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		Logger:          logger,
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -251,8 +253,9 @@ func TestLogging_ContextTimeout(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
-		Logger:     logger,
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		Logger:          logger,
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -337,7 +340,8 @@ func TestLogging_Disabled(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		// Logger: nil (not set)
 	})
 	if err != nil {

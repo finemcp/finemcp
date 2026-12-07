@@ -84,7 +84,8 @@ func TestReconnect_HTTPTransport_ServerRestart(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: 5,
@@ -146,7 +147,8 @@ func TestReconnect_HTTPTransport_NetworkError(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: 3,
@@ -309,7 +311,8 @@ func TestReconnect_StdioTransport_ProcessCrash(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 		Reconnect: &client.ReconnectConfig{
 			Enabled:    true,
 			MaxRetries: 3,
@@ -375,7 +378,8 @@ func TestReconnect_StdioTransport_NormalOperation(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -414,7 +418,8 @@ func TestReconnect_HTTPTransport_Timeout(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -450,7 +455,8 @@ func TestReconnect_HTTPTransport_InvalidResponse(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -472,7 +478,8 @@ func TestReconnect_StdioTransport_CommandNotFound(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -513,7 +520,8 @@ echo "This is not valid JSON"
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -542,7 +550,8 @@ func TestReconnect_HTTPTransport_MultipleSequentialRequests(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -580,7 +589,8 @@ func TestReconnect_StdioTransport_LongRunningSession(t *testing.T) {
 	})
 
 	c, err := client.New(tr, client.Options{
-		ClientInfo: finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
+		ProtocolVersion: finemcp.HandshakeProtocolVersion,
+		ClientInfo:      finemcp.ProcessInfo{Name: "test-client", Version: "1.0"},
 	})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)

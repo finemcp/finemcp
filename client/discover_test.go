@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ type inprocTransport struct {
 	dropListen bool
 	failListen bool
 	hook       func(method string) (result any, rpcErr *finemcp.JSONRPCError, handled bool)
+	initParams json.RawMessage // params of the last initialize request
 
 	mu   sync.Mutex
 	sent []json.RawMessage
@@ -57,6 +59,9 @@ func (tr *inprocTransport) Send(ctx context.Context, data []byte) error {
 	var req finemcp.JSONRPCRequest
 	if err := json.Unmarshal(data, &req); err != nil {
 		return err
+	}
+	if req.Method == finemcp.MethodInitialize {
+		tr.initParams = req.Params
 	}
 	if req.Method == finemcp.MethodSubscriptionsListen && !req.IsNotification() && tr.dropListen {
 		return nil
@@ -148,7 +153,7 @@ func has(list []string, v string) bool {
 }
 
 func statelessSrv() *finemcp.Server {
-	return finemcp.NewServer("srv", "9.9", finemcp.WithSupportedVersions(v2026, finemcp.ProtocolVersion),
+	return finemcp.NewServer("srv", "9.9", finemcp.WithSupportedVersions(v2026, finemcp.HandshakeProtocolVersion),
 		finemcp.WithInstructions("be nice"))
 }
 
@@ -252,8 +257,8 @@ func TestStatelessClient_FallsBackWhenDiscoverMissing(t *testing.T) {
 	if _, err := c.Initialize(context.Background()); err != nil {
 		t.Fatalf("Initialize: %v", err)
 	}
-	if c.NegotiatedVersion() != finemcp.ProtocolVersion {
-		t.Errorf("negotiated %q, want %q", c.NegotiatedVersion(), finemcp.ProtocolVersion)
+	if c.NegotiatedVersion() != finemcp.HandshakeProtocolVersion {
+		t.Errorf("negotiated %q, want %q", c.NegotiatedVersion(), finemcp.HandshakeProtocolVersion)
 	}
 	if !has(tr.methods(), "initialize") {
 		t.Errorf("expected handshake fallback, sent %v", tr.methods())
@@ -298,7 +303,7 @@ func TestStatelessClient_InputRequiredResult(t *testing.T) {
 
 func TestClient_HandshakeVersionUnchanged(t *testing.T) {
 	tr := newInproc(finemcp.NewServer("srv", "1"))
-	c, err := client.New(tr, client.Options{})
+	c, err := client.New(tr, client.Options{ProtocolVersion: finemcp.HandshakeProtocolVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,13 +312,13 @@ func TestClient_HandshakeVersionUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if has(tr.methods(), "server/discover") {
-		t.Error("default client must keep using the handshake")
+		t.Error("a client pinned to a handshake version must not discover")
 	}
 	if err := c.Ping(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if !has(tr.methods(), "ping") {
-		t.Error("default client should still send ping")
+		t.Error("handshake client should still send ping")
 	}
 }
 
@@ -572,4 +577,165 @@ func TestStatelessClient_ListToolsDropsInvalidAndPrunes(t *testing.T) {
 	if res, err = c.ListTools(ctx, finemcp.ListParams{}); err != nil || len(res.Tools) != 0 {
 		t.Fatalf("tools = %+v, err %v", res.Tools, err)
 	}
+}
+
+// A default client speaks 2026-07-28: it discovers instead of initializing.
+func TestClient_DefaultUsesStatelessProtocol(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("srv", "1"))
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if c.NegotiatedVersion() != v2026 {
+		t.Errorf("negotiated %q, want %q", c.NegotiatedVersion(), v2026)
+	}
+	if has(tr.methods(), "initialize") {
+		t.Errorf("default client must not run the handshake against a stateless server, sent %v", tr.methods())
+	}
+}
+
+// Against a server without server/discover the fallback asks for the newest
+// handshake version, never the stateless one.
+func TestClient_FallbackInitializeAsksForHandshakeVersion(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("old", "1"))
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		if method == "server/discover" {
+			return nil, &finemcp.JSONRPCError{Code: finemcp.ErrCodeMethodNotFound, Message: "method not found"}, true
+		}
+		return nil, nil, false
+	}
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var p finemcp.InitializeParams
+	if err := json.Unmarshal(tr.initParams, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.ProtocolVersion != finemcp.HandshakeProtocolVersion {
+		t.Errorf("initialize asked for %q, want %q", p.ProtocolVersion, finemcp.HandshakeProtocolVersion)
+	}
+}
+
+// resources/subscribe does not exist on 2026-07-28: say so instead of sending
+// a request that fails with method-not-found.
+func TestClient_SubscribeResourceNeedsHandshake(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("srv", "1"))
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for name, fn := range map[string]func(context.Context, finemcp.SubscribeParams) error{
+		"subscribe":   c.SubscribeResource,
+		"unsubscribe": c.UnsubscribeResource,
+	} {
+		err := fn(context.Background(), finemcp.SubscribeParams{URI: "file:///x"})
+		if !errors.Is(err, client.ErrSubscribeStateless) {
+			t.Errorf("%s: want an error pointing at Listen, got %v", name, err)
+		}
+		if has(tr.methods(), "resources/"+name) {
+			t.Errorf("%s: request must not be sent", name)
+		}
+	}
+}
+
+// When discovery fails and the handshake fails too, the discover failure
+// stays visible: an auth or outage error must not be hidden by the fallback.
+func TestClient_InitializeErrorKeepsDiscoverCause(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("srv", "1"))
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		switch method {
+		case "server/discover":
+			return nil, &finemcp.JSONRPCError{Code: -32000, Message: "gateway says no"}, true
+		case "initialize":
+			return nil, &finemcp.JSONRPCError{Code: -32001, Message: "still no"}, true
+		}
+		return nil, nil, false
+	}
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, err = c.Initialize(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "still no") || !strings.Contains(err.Error(), "gateway says no") {
+		t.Fatalf("want both failures in the error, got %v", err)
+	}
+}
+
+type handshakeOnlyTransport struct{ *inprocTransport }
+
+func (handshakeOnlyTransport) HandshakeOnly() bool { return true }
+
+// A transport that cannot carry 2026-07-28 keeps a default client on the
+// handshake; an explicit ProtocolVersion still wins.
+func TestClient_HandshakeOnlyTransportDefaultsToHandshake(t *testing.T) {
+	inproc := newInproc(finemcp.NewServer("srv", "1"))
+	c, err := client.New(handshakeOnlyTransport{inproc}, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if has(inproc.methods(), "server/discover") || c.NegotiatedVersion() != finemcp.HandshakeProtocolVersion {
+		t.Errorf("want handshake, sent %v, negotiated %q", inproc.methods(), c.NegotiatedVersion())
+	}
+}
+
+// The discover failure behind a failed handshake stays inspectable.
+func TestClient_InitializeErrorWrapsDiscoverCause(t *testing.T) {
+	tr := newInproc(finemcp.NewServer("srv", "1"))
+	tr.hook = func(method string) (any, *finemcp.JSONRPCError, bool) {
+		switch method {
+		case "server/discover":
+			return nil, &finemcp.JSONRPCError{Code: 4031, Message: "forbidden"}, true
+		case "initialize":
+			return nil, &finemcp.JSONRPCError{Code: -32001, Message: "no"}, true
+		}
+		return nil, nil, false
+	}
+	c, err := client.New(tr, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, err = c.Initialize(context.Background())
+	if !hasResponseCode(err, 4031) {
+		t.Fatalf("discover's *ResponseError (4031) not reachable in %v", err)
+	}
+}
+
+// hasResponseCode walks an error tree for a *client.ResponseError with code.
+func hasResponseCode(err error, code int) bool {
+	if err == nil {
+		return false
+	}
+	if r, ok := err.(*client.ResponseError); ok && r.Code == code {
+		return true
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, e := range u.Unwrap() {
+			if hasResponseCode(e, code) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return hasResponseCode(u.Unwrap(), code)
+	}
+	return false
 }
