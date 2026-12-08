@@ -1,34 +1,40 @@
 name: Slack Notifications
 
-# Posts to Slack when a workflow fails on main or a release tag, and when a
-# release is published. Needs the SLACK_WEBHOOK_URL repository secret; without
-# it every step is skipped, so this workflow is safe to merge first.
+# Posts to Slack when CI, Security Scan or Release fails on main or a tag, and
+# when a Release run succeeds (the release is published by GoReleaser with
+# GITHUB_TOKEN, which does not trigger `release` events, so the successful
+# Release run is the announcement signal). Needs the SLACK_WEBHOOK_URL
+# repository secret; without it the post step is skipped, so this workflow is
+# safe to merge first.
 #
 # workflow_run runs in the context of the default branch and can read secrets,
 # so it never checks out or executes code from the triggering run. Event fields
-# such as commit messages are attacker-controlled: they go in through env vars
-# and are encoded with jq, never interpolated into a shell command.
+# such as commit messages are attacker-controlled: they go in through env vars,
+# are truncated and escaped for Slack, and are encoded with jq, never
+# interpolated into a shell command.
 
 on:
   workflow_run:
     workflows: [ CI, Security Scan, Release ]
     types: [ completed ]
-  release:
-    types: [ published ]
 
 permissions:
   contents: read
 
 jobs:
-  workflow-failed:
-    name: Workflow failure
+  notify:
+    name: Notify Slack
     runs-on: ubuntu-latest
-    # Pull request runs are reported on the PR itself; forks never see secrets.
+    # Only runs triggered by a push (main or a v* tag) or the weekly schedule;
+    # pull request runs report on the PR itself and forks never see secrets.
     if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.event != 'pull_request' &&
+      (github.event.workflow_run.event == 'push' ||
+       github.event.workflow_run.event == 'schedule') &&
       (github.event.workflow_run.conclusion == 'failure' ||
-       github.event.workflow_run.conclusion == 'timed_out')
+       github.event.workflow_run.conclusion == 'timed_out' ||
+       github.event.workflow_run.conclusion == 'startup_failure' ||
+       (github.event.workflow_run.name == 'Release' &&
+        github.event.workflow_run.conclusion == 'success'))
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
       WORKFLOW: ${{ github.event.workflow_run.name }}
@@ -37,30 +43,18 @@ jobs:
       TITLE: ${{ github.event.workflow_run.display_title }}
       RUN_URL: ${{ github.event.workflow_run.html_url }}
       CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      REPO: ${{ github.repository }}
     steps:
       - name: Post to Slack
         if: env.SLACK_WEBHOOK_URL != ''
         run: |
-          esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' | cut -c1-120; }
-          text=":red_circle: *$(esc "$WORKFLOW")* ${CONCLUSION} on \`$(esc "$REF")\` by $(esc "$ACTOR")"$'\n'"$(esc "$TITLE") — <${RUN_URL}|view run>"
-          jq -n --arg text "$text" '{text: $text}' |
-            curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
-
-  release-published:
-    name: Release published
-    runs-on: ubuntu-latest
-    if: github.event_name == 'release'
-    env:
-      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-      TAG: ${{ github.event.release.tag_name }}
-      NAME: ${{ github.event.release.name }}
-      URL: ${{ github.event.release.html_url }}
-      PRERELEASE: ${{ github.event.release.prerelease }}
-    steps:
-      - name: Post to Slack
-        if: env.SLACK_WEBHOOK_URL != ''
-        run: |
-          kind=release; [ "$PRERELEASE" = "true" ] && kind=pre-release
-          text=":rocket: *${NAME:-$TAG}* published (${kind}) — <${URL}|release notes>"
+          # Truncate first so the cut never lands inside an escaped entity.
+          esc() { printf '%s' "$1" | cut -c1-120 | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+          if [ "$CONCLUSION" = success ]; then
+            kind=release; case "$REF" in *-*) kind=pre-release ;; esac
+            text=":rocket: *$(esc "$REF")* published ($kind) — <https://github.com/${REPO}/releases/tag/$(printf '%s' "$REF" | jq -sRr @uri)|release notes>"
+          else
+            text=":red_circle: *$(esc "$WORKFLOW")* ${CONCLUSION} on \`$(esc "$REF")\` by $(esc "$ACTOR")"$'\n'"$(esc "$TITLE") — <${RUN_URL}|view run>"
+          fi
           jq -n --arg text "$text" '{text: $text}' |
             curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
