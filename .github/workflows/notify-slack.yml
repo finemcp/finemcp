@@ -1,0 +1,66 @@
+name: Slack Notifications
+
+# Posts to Slack when a workflow fails on main or a release tag, and when a
+# release is published. Needs the SLACK_WEBHOOK_URL repository secret; without
+# it every step is skipped, so this workflow is safe to merge first.
+#
+# workflow_run runs in the context of the default branch and can read secrets,
+# so it never checks out or executes code from the triggering run. Event fields
+# such as commit messages are attacker-controlled: they go in through env vars
+# and are encoded with jq, never interpolated into a shell command.
+
+on:
+  workflow_run:
+    workflows: [ CI, Security Scan, Release ]
+    types: [ completed ]
+  release:
+    types: [ published ]
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-failed:
+    name: Workflow failure
+    runs-on: ubuntu-latest
+    # Pull request runs are reported on the PR itself; forks never see secrets.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'timed_out')
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      WORKFLOW: ${{ github.event.workflow_run.name }}
+      REF: ${{ github.event.workflow_run.head_branch }}
+      ACTOR: ${{ github.event.workflow_run.actor.login }}
+      TITLE: ${{ github.event.workflow_run.display_title }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+    steps:
+      - name: Post to Slack
+        if: env.SLACK_WEBHOOK_URL != ''
+        run: |
+          esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' | cut -c1-120; }
+          text=":red_circle: *$(esc "$WORKFLOW")* ${CONCLUSION} on \`$(esc "$REF")\` by $(esc "$ACTOR")"$'\n'"$(esc "$TITLE") — <${RUN_URL}|view run>"
+          jq -n --arg text "$text" '{text: $text}' |
+            curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
+
+  release-published:
+    name: Release published
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      TAG: ${{ github.event.release.tag_name }}
+      NAME: ${{ github.event.release.name }}
+      URL: ${{ github.event.release.html_url }}
+      PRERELEASE: ${{ github.event.release.prerelease }}
+    steps:
+      - name: Post to Slack
+        if: env.SLACK_WEBHOOK_URL != ''
+        run: |
+          kind=release; [ "$PRERELEASE" = "true" ] && kind=pre-release
+          text=":rocket: *${NAME:-$TAG}* published (${kind}) — <${URL}|release notes>"
+          jq -n --arg text "$text" '{text: $text}' |
+            curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
