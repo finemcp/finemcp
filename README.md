@@ -8,11 +8,10 @@
 
 <p align="center">
   <a href="https://github.com/finemcp/finemcp/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/finemcp/finemcp/ci.yml?branch=main&label=CI" alt="CI"></a>
-  <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP%20Spec-2025--11--25-blue" alt="MCP Spec"></a>
+  <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP%20Spec-2026--07--28-blue" alt="MCP Spec"></a>
   <a href="https://pkg.go.dev/github.com/finemcp/finemcp"><img src="https://pkg.go.dev/badge/github.com/finemcp/finemcp.svg" alt="Go Reference"></a>
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.26-00ADD8" alt="Go Version"></a>
-  <a href="https://finemcp.dev/docs/"><img src="https://img.shields.io/badge/docs-finemcp.dev-blue" alt="Docs"></a>
-  <a href="https://goreportcard.com/report/github.com/finemcp/finemcp"><img src="https://goreportcard.com/badge/github.com/finemcp/finemcp" alt="Go Report Card"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/github/go-mod/go-version/finemcp/finemcp?color=00ADD8" alt="Go Version"></a>
+  <a href="https://github.com/finemcp/finemcp/releases"><img src="https://img.shields.io/github/v/release/finemcp/finemcp?include_prereleases&label=release" alt="Release"></a>
   <a href="https://github.com/finemcp/finemcp/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"></a>
 </p>
 
