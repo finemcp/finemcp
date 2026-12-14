@@ -30,8 +30,14 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Show Go version
-        run: go version
+      # With GOTOOLCHAIN=local the go command cannot switch toolchains, so this
+      # shows what setup-go installed; it must equal go.mod's toolchain line.
+      - name: Check Go toolchain matches go.mod
+        run: |
+          want=$(go mod edit -json | jq -r .Toolchain)
+          got=$(GOTOOLCHAIN=local go env GOVERSION)
+          echo "go.mod toolchain: $want, installed: $got"
+          test -n "$want" && test "$got" = "$want"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -51,13 +57,14 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: ${{ github.ref_type == 'tag' && 'release --clean --skip=docker' || 'release --snapshot --clean --skip=docker' }}
+          # Only a tag push publishes; a manual run is always a snapshot.
+          args: release --clean --skip=docker ${{ github.event_name != 'push' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-artifacts
+          name: ${{ github.event_name == 'push' && 'release-artifacts' || 'snapshot-artifacts' }}
           path: dist/
           retention-days: 7
