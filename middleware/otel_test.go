@@ -269,10 +269,7 @@ func TestOTel_RecordsCallCounter(t *testing.T) {
 		t.Fatalf("collect: %v", err)
 	}
 
-	found := findMetric(rm, "mcp.tool.calls")
-	if found == nil {
-		t.Fatal("mcp.tool.calls metric not found")
-	}
+	found := mustFindMetric(t, rm, "mcp.tool.calls")
 	sum, ok := found.Data.(metricdata.Sum[int64])
 	if !ok {
 		t.Fatalf("expected Sum[int64], got %T", found.Data)
@@ -304,10 +301,7 @@ func TestOTel_RecordsDurationHistogram(t *testing.T) {
 		t.Fatalf("collect: %v", err)
 	}
 
-	found := findMetric(rm, "mcp.tool.duration")
-	if found == nil {
-		t.Fatal("mcp.tool.duration metric not found")
-	}
+	found := mustFindMetric(t, rm, "mcp.tool.duration")
 	hist, ok := found.Data.(metricdata.Histogram[float64])
 	if !ok {
 		t.Fatalf("expected Histogram[float64], got %T", found.Data)
@@ -340,10 +334,7 @@ func TestOTel_MetricHasErrorAttribute(t *testing.T) {
 		t.Fatalf("collect: %v", err)
 	}
 
-	found := findMetric(rm, "mcp.tool.calls")
-	if found == nil {
-		t.Fatal("mcp.tool.calls metric not found")
-	}
+	found := mustFindMetric(t, rm, "mcp.tool.calls")
 	sum, ok := found.Data.(metricdata.Sum[int64])
 	if !ok {
 		t.Fatalf("mcp.tool.calls metric has unexpected data type %T, want metricdata.Sum[int64]", found.Data)
@@ -414,6 +405,16 @@ func findMetric(rm metricdata.ResourceMetrics, name string) *metricdata.Metrics 
 		}
 	}
 	return nil
+}
+
+// mustFindMetric returns the named metric, failing the test when it is absent.
+func mustFindMetric(t *testing.T, rm metricdata.ResourceMetrics, name string) *metricdata.Metrics {
+	t.Helper()
+	m := findMetric(rm, name)
+	if m == nil {
+		t.Fatalf("%s metric not found", name)
+	}
+	return m
 }
 
 // ── _meta trace context ─────────────────────────────────────────────
