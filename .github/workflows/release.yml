@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+  # Manual run = dry run: builds a snapshot, publishes nothing.
+  workflow_dispatch:
 
 permissions:
   contents: write  # For creating releases
@@ -20,11 +22,16 @@ jobs:
         with:
           fetch-depth: 0  # Full history for changelog generation
 
+      # setup-go v6+ installs the version from go.mod's toolchain line (v5 only
+      # read the go line), so release binaries use the patched standard library.
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
-          go-version: '1.26.x'
+          go-version-file: go.mod
           cache: true
+
+      - name: Show Go version
+        run: go version
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -44,7 +51,7 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --clean --skip=docker
+          args: ${{ github.ref_type == 'tag' && 'release --clean --skip=docker' || 'release --snapshot --clean --skip=docker' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
