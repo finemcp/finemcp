@@ -98,16 +98,17 @@ curl -X POST http://localhost:8080 -H "Mcp-Session-Id: <session-id>" ...
 | `WithStreamableSessionTimeout(d)` | — | Session inactivity timeout |
 | `WithStreamableGETBufferSize(n)` | — | SSE event buffer size |
 | `WithStreamableOriginValidator(fn)` | loopback origins on loopback and wildcard binds | Custom origin validation; replaces the default |
+| `WithStreamableAllowedHosts(hosts...)` | — | Extra `Host` names accepted by the loopback default |
 
 ### Origin checking
 
 Web pages can reach a local server through DNS rebinding, so the MCP spec requires servers to validate the `Origin` header. When `StartStreamable` listens on a loopback address (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or on all interfaces (`:8080`, `0.0.0.0:8080`, `[::]:8080`, which also accept connections on loopback), it answers `403` to requests whose `Origin` names any other host. Requests without an `Origin` header, which is what CLIs and SDKs send, are accepted.
 
-On a loopback bind the `Host` header is checked as well, because a rebound page's same-origin requests may carry no `Origin`. Wildcard binds skip the `Host` check, since a deployed server can be reached under any host name.
+On a loopback bind the `Host` header is checked as well, because a rebound page's same-origin requests may carry no `Origin`. If a reverse proxy or tunnel on the same machine forwards its public name as `Host`, allow it with `WithStreamableAllowedHosts("mcp.example.com")`. Wildcard binds skip the `Host` check, since a deployed server can be reached under any host name.
 
 To let other origins in, such as a web app or a webview, list them in `WithStreamableCORS`: they are accepted in addition to loopback origins. This includes a web UI served from the same host as the server when you deploy it, because its `Origin` is not a loopback one. A sole `"*"` in that list accepts every origin and so turns the check off.
 
-`WithStreamableOriginValidator` replaces the default completely, including the `Host` check, so your function is responsible for everything. To accept every origin use `WithStreamableOriginValidator(func(string) bool { return true })`.
+`WithStreamableOriginValidator` replaces the default completely, including the `Host` check, so your function is responsible for everything. To accept every origin use `WithStreamableOriginValidator(nil)`.
 
 The default does not apply to a server bound to a specific non-loopback address or to a handler built with `StreamableHandler`, which cannot know where it is served; set a validator there if browsers can reach the server.
 

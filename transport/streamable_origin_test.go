@@ -1,10 +1,12 @@
 package transport_test
 
 import (
+	"bufio"
 	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -212,5 +214,84 @@ func TestLoopbackDefault_IPv6Zone(t *testing.T) {
 	}
 	if got := postInit(t, originServer(t, "127.0.0.1:8080"), "http://[::1%25lo0]:3000"); got != http.StatusOK {
 		t.Errorf("zoned loopback origin: status = %d, want 200", got)
+	}
+}
+
+func TestLoopbackDefault_AllowedHosts(t *testing.T) {
+	t.Parallel()
+	url := originServer(t, "127.0.0.1:8080", transport.WithStreamableAllowedHosts("mcp.example.com"))
+	for _, host := range []string{"mcp.example.com", "MCP.Example.com:443", "mcp.example.com."} {
+		if got := postInitHost(t, url, host); got != http.StatusOK {
+			t.Errorf("Host %q: status = %d, want 200", host, got)
+		}
+	}
+	if got := postInitHost(t, url, "evil.example.com"); got != http.StatusForbidden {
+		t.Errorf("unlisted Host: status = %d, want 403", got)
+	}
+	if got := postInit(t, url, "https://evil.example.com"); got != http.StatusForbidden {
+		t.Errorf("allowed hosts must not loosen the Origin check: status = %d, want 403", got)
+	}
+}
+
+// WithStreamableOriginValidator(nil) keeps its documented meaning: no checking.
+func TestOriginDefault_ExplicitNilValidatorDisablesIt(t *testing.T) {
+	t.Parallel()
+	url := originServer(t, "127.0.0.1:8080", transport.WithStreamableOriginValidator(nil))
+	if got := postInit(t, url, "https://evil.example.com"); got != http.StatusOK {
+		t.Errorf("origin: status = %d, want 200", got)
+	}
+	if got := postInitHost(t, url, "evil.example.com"); got != http.StatusOK {
+		t.Errorf("Host: status = %d, want 200", got)
+	}
+}
+
+// An HTTP/1.0 request may have no Host header; browsers never omit it.
+func TestLoopbackDefault_EmptyHostAccepted(t *testing.T) {
+	t.Parallel()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("cannot listen on loopback: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- transport.ServeStreamable(ctx, finemcp.NewServer("test", "1.0"), l) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	body := initBody()
+	_, _ = c.Write([]byte("POST / HTTP/1.0\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: " +
+		strconv.Itoa(len(body)) + "\r\n\r\n" + body))
+	status, err := bufio.NewReader(c).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(status, " 200 ") {
+		t.Errorf("status line = %q, want 200", strings.TrimSpace(status))
+	}
+}
+
+// The default is judged on the bound address, so a real wildcard listener is
+// protected without the caller naming it.
+func TestServeStreamable_WildcardListener(t *testing.T) {
+	t.Parallel()
+	l, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Skipf("cannot listen on all interfaces: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- transport.ServeStreamable(ctx, finemcp.NewServer("test", "1.0"), l) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	url := "http://127.0.0.1:" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+	if got := postInit(t, url, "https://evil.example.com"); got != http.StatusForbidden {
+		t.Errorf("foreign origin: status = %d, want 403", got)
+	}
+	if got := postInit(t, url, ""); got != http.StatusOK {
+		t.Errorf("no origin: status = %d, want 200", got)
 	}
 }
