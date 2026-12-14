@@ -54,10 +54,12 @@ func WithStreamableGETBufferSize(n int) StreamableOption {
 
 // WithStreamableOriginValidator sets a function that validates the Origin header
 // on incoming requests. The function receives the Origin value and returns true
-// if the origin is allowed. When nil (default), all origins are accepted, except
-// that StartStreamable installs a loopback-only validator when it listens on a
-// loopback address; passing this option replaces that default, so use
-// func(string) bool { return true } to accept every origin there.
+// if the origin is allowed.
+//
+// Without this option all origins are accepted, with one exception: a server
+// started by StartStreamable on a loopback address rejects non-loopback origins
+// by default (see StartStreamable). Passing this option replaces that default;
+// use func(string) bool { return true } to accept every origin there.
 //
 // Security: The MCP spec requires servers to validate Origin headers to prevent
 // DNS rebinding attacks. Note that requests without an Origin header are always
@@ -194,6 +196,13 @@ type streamableHandler struct {
 //	// or standalone:
 //	transport.StartStreamable(ctx, server, ":8080")
 func StreamableHandler(s *finemcp.Server, opts ...StreamableOption) http.Handler {
+	return newStreamableHandler(s, "", opts)
+}
+
+// newStreamableHandler builds the handler once. addr is the address the server
+// listens on, or "" when unknown (StreamableHandler); on a loopback addr it
+// installs the default origin validator unless one was set explicitly.
+func newStreamableHandler(s *finemcp.Server, addr string, opts []StreamableOption) http.Handler {
 	h := &streamableHandler{
 		server:         s,
 		keepAlive:      30 * time.Second,
@@ -202,6 +211,9 @@ func StreamableHandler(s *finemcp.Server, opts ...StreamableOption) http.Handler
 	}
 	for _, opt := range opts {
 		opt(h)
+	}
+	if h.originValidator == nil && isLoopbackAddr(addr) {
+		h.originValidator = loopbackOriginValidator(h.corsOpts)
 	}
 	var handler http.Handler = h
 	if h.corsOpts != nil {
@@ -215,16 +227,18 @@ func StreamableHandler(s *finemcp.Server, opts ...StreamableOption) http.Handler
 // The returned error is non-nil if listening fails or graceful shutdown does not
 // complete within the 5-second shutdown timeout.
 //
-// When addr is a loopback address (localhost, 127.0.0.0/8 or ::1) and neither
-// WithStreamableOriginValidator nor WithStreamableCORS is given, requests whose
-// Origin header names a non-loopback host are rejected with 403. This blocks
-// DNS-rebinding attacks from web pages against a local server. Requests with
-// no Origin header are unaffected. Servers bound to other addresses, and
-// handlers built with StreamableHandler, validate no origins unless configured.
+// When addr is a loopback address (localhost, *.localhost, 127.0.0.0/8 or ::1)
+// and WithStreamableOriginValidator is not given, requests whose Origin header
+// names a non-loopback host are rejected with 403. This blocks DNS-rebinding
+// attacks from web pages against a local server. Origins allowed by
+// WithStreamableCORS are accepted too, because a CORS allow-list only sets
+// response headers and does not reject anything itself. Requests with no
+// Origin header are unaffected. Servers bound to other addresses, and handlers
+// built with StreamableHandler, validate no origins unless configured.
 func StartStreamable(ctx context.Context, s *finemcp.Server, addr string, opts ...StreamableOption) error {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           StreamableHandler(s, withLoopbackOriginDefault(addr, opts)...),
+		Handler:           newStreamableHandler(s, addr, opts),
 		ReadHeaderTimeout: 10 * time.Second, // mitigate Slowloris-style attacks
 	}
 	listenFailed := make(chan struct{})
@@ -247,32 +261,38 @@ func StartStreamable(ctx context.Context, s *finemcp.Server, addr string, opts .
 	return <-shutdownErr
 }
 
-// withLoopbackOriginDefault puts a loopback-only origin validator in front of
-// opts when addr is a loopback address and opts configure neither an origin
-// validator nor CORS, so any explicit configuration wins.
-func withLoopbackOriginDefault(addr string, opts []StreamableOption) []StreamableOption {
+// isLoopbackAddr reports whether a listen address names a loopback host.
+func isLoopbackAddr(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
-	if err != nil || !isLoopbackHost(host) {
-		return opts
-	}
-	var probe streamableHandler
-	for _, opt := range opts {
-		opt(&probe)
-	}
-	if probe.originValidator != nil || probe.corsOpts != nil {
-		return opts
-	}
-	return append([]StreamableOption{WithStreamableOriginValidator(loopbackOrigin)}, opts...)
+	return err == nil && isLoopbackHost(host)
 }
 
-// loopbackOrigin reports whether an Origin header value names a loopback host.
-func loopbackOrigin(origin string) bool {
-	u, err := url.Parse(origin)
-	return err == nil && isLoopbackHost(u.Hostname())
+// loopbackOriginValidator accepts loopback origins and, when CORS is
+// configured, the origins its allow-list names.
+func loopbackOriginValidator(cors *CORSOptions) func(string) bool {
+	var allowed []string
+	if cors != nil {
+		allowed = append(allowed, cors.AllowedOrigins...)
+	}
+	return func(origin string) bool {
+		u, err := url.Parse(origin)
+		if err == nil && isLoopbackHost(u.Hostname()) {
+			return true
+		}
+		for _, a := range allowed {
+			if a == "*" || a == origin {
+				return true
+			}
+		}
+		return false
+	}
 }
 
+// isLoopbackHost reports whether host is localhost, a *.localhost name
+// (RFC 6761), or a loopback IP address.
 func isLoopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
