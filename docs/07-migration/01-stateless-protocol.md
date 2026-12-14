@@ -131,6 +131,22 @@ _, _ = c.Initialize(ctx) // discovers the server; falls back to the handshake if
 
 Calls are retried with your handlers at most `MaxInputRounds` times. A client talks to an older server without any change: when `server/discover` is not answered, it falls back to `initialize` with the newest handshake version. Pin `ProtocolVersion: finemcp.HandshakeProtocolVersion` to skip discovery, for example to keep using `SubscribeResource` against a handshake server. A transport that cannot carry 2026-07-28 can implement `client.HandshakeOnlyTransport`; a client with no explicit `ProtocolVersion` then uses the handshake. The `clienttest` mock does this unless you queue a `server/discover` response. If discovery fails and the handshake fails too, the returned error contains both failures.
 
+## Browser and proxy access to local servers
+
+From `v0.2.0-rc.2`, `transport.StartStreamable` rejects requests whose `Origin` header names a non-loopback host when it listens on a loopback address (`localhost`, `127.0.0.1`, `::1`) or on all interfaces (`:8080`, `0.0.0.0:8080`). This blocks DNS-rebinding attacks from web pages. Clients that send no `Origin` header, such as CLIs and the official SDKs on Node and Python, are not affected. On a loopback bind a non-loopback `Host` header is rejected too.
+
+You need to change something if:
+
+| Situation | Change |
+|-----------|--------|
+| A web app or webview on another origin calls your server | List its origin in `WithStreamableCORS` |
+| A web UI served from the same host as a deployed server calls it | List that origin in `WithStreamableCORS` |
+| A reverse proxy or tunnel on the same machine forwards its public name as `Host` to a loopback server | `WithStreamableAllowedHosts("mcp.example.com")` |
+| You mount `StreamableHandler` on your own `http.Server` and want the same protection | `WithStreamableLoopbackProtection()` |
+| You want no origin checking at all | `WithStreamableOriginValidator(nil)` |
+
+See [Transports](/docs/concepts/transports/#origin-checking) for the details.
+
 ## Testing both versions
 
 `mcptest.RunVersions` runs one test body against both protocols. See [Testing](/docs/testing/).
@@ -144,3 +160,4 @@ Calls are retried with your handlers at most `MaxInputRounds` times. A client ta
 5. Use `WithTask` for tools that take more than a few seconds.
 6. Move clients to `Client.Listen` for list-changed events.
 7. Update any code that read elicitation `prompt` or `value`.
+8. If browsers, webviews or a same-machine proxy reach your HTTP server, check the [origin rules](#browser-and-proxy-access-to-local-servers).
