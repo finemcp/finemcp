@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+  # Manual run = dry run: builds a snapshot, publishes nothing.
+  workflow_dispatch:
 
 permissions:
   contents: write  # For creating releases
@@ -14,25 +16,46 @@ jobs:
   goreleaser:
     name: Release
     runs-on: ubuntu-latest
+    env:
+      # Only a push of a v* tag publishes; any other run is a snapshot dry run.
+      IS_RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0  # Full history for changelog generation
 
+      # setup-go v6+ installs the version from go.mod's toolchain line (v5 only
+      # read the go line), so release binaries use the patched standard library.
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
-          go-version: '1.26.x'
+          go-version-file: go.mod
           cache: true
 
+      # With GOTOOLCHAIN=local the go command cannot switch toolchains, so this
+      # shows what setup-go installed; it must equal go.mod's toolchain line.
+      - name: Check Go toolchain matches go.mod
+        run: |
+          want=$(go mod edit -json | jq -r '.Toolchain // empty')
+          got=$(GOTOOLCHAIN=local go env GOVERSION)
+          echo "go.mod toolchain: ${want:-<none>}, installed: $got"
+          if [ -z "$want" ]; then
+            echo "::error::go.mod has no toolchain line; the release must pin the patched Go"
+            exit 1
+          fi
+          test "$got" = "$want"
+
       - name: Set up QEMU
+        if: env.IS_RELEASE == 'true'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
+        if: env.IS_RELEASE == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Login to GitHub Container Registry
+        if: env.IS_RELEASE == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -44,13 +67,13 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --clean --skip=docker
+          args: release --clean --skip=docker ${{ env.IS_RELEASE != 'true' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-artifacts
+          name: ${{ env.IS_RELEASE == 'true' && 'release-artifacts' || 'snapshot-artifacts' }}
           path: dist/
           retention-days: 7
