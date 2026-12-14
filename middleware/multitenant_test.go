@@ -181,6 +181,7 @@ func TestNewTenantResolver_HappyPath(t *testing.T) {
 	}
 	if filter == nil {
 		t.Fatal("expected non-nil filter")
+		return
 	}
 	if filter.TenantID != "acme" {
 		t.Errorf("TenantID = %q, want %q", filter.TenantID, "acme")

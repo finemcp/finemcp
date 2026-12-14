@@ -246,6 +246,7 @@ func TestE2E_PanickingToolFilter_ServerSurvives(t *testing.T) {
 	}
 	if resp == nil {
 		t.Fatal("expected response")
+		return
 	}
 	if resp.Error != nil {
 		t.Fatalf("unexpected JSON-RPC error: %s", resp.Error.Message)
