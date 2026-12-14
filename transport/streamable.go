@@ -213,9 +213,12 @@ func newStreamableHandler(s *finemcp.Server, addr string, opts []StreamableOptio
 	for _, opt := range opts {
 		opt(h)
 	}
-	if h.originValidator == nil && isLoopbackAddr(addr) {
+	if kind := classifyListenAddr(addr); h.originValidator == nil && kind != bindOther {
 		h.originValidator = loopbackOriginValidator(h.corsOpts)
-		h.hostGuard = true
+		// A loopback bind has one legitimate set of Host names. A wildcard bind
+		// may be a deployment behind a proxy with any public Host, so only the
+		// Origin is checked there.
+		h.hostGuard = kind == bindLoopback
 	}
 	var handler http.Handler = h
 	if h.corsOpts != nil {
@@ -230,16 +233,21 @@ func newStreamableHandler(s *finemcp.Server, addr string, opts []StreamableOptio
 // complete within the 5-second shutdown timeout.
 //
 // When addr is a loopback address (localhost, *.localhost, 127.0.0.0/8 or ::1)
-// and WithStreamableOriginValidator is not given, requests whose Origin header
-// names a non-loopback host are rejected with 403. This blocks DNS-rebinding
-// attacks from web pages against a local server. Requests whose Host header
-// names a non-loopback host are rejected too, since a rebound page's
-// same-origin requests may carry no Origin. Origins listed in
-// WithStreamableCORS are accepted as well, because a CORS allow-list only sets
-// response headers and rejects nothing itself; a sole "*" there accepts every
-// origin and so turns the Origin check off. Requests with no Origin header
-// are unaffected. Servers bound to other addresses, and handlers built with
-// StreamableHandler, validate nothing unless configured.
+// or a wildcard one (":8080", "0.0.0.0:8080", "[::]:8080", which also accepts
+// connections on loopback) and WithStreamableOriginValidator is not given,
+// requests whose Origin header names a non-loopback host are rejected with 403.
+// This blocks DNS-rebinding attacks from web pages against a local server.
+// Origins listed in WithStreamableCORS are accepted as well, because a CORS
+// allow-list only sets response headers and rejects nothing itself; a sole "*"
+// there accepts every origin and so turns the Origin check off. Requests with
+// no Origin header are unaffected.
+//
+// On a loopback bind, requests whose Host header names a non-loopback host are
+// rejected too, since a rebound page's same-origin requests may carry no
+// Origin. Wildcard binds check only the Origin, because a deployed server can
+// legitimately be reached under any Host. Servers bound to a specific
+// non-loopback address, and handlers built with StreamableHandler, validate
+// nothing unless configured.
 func StartStreamable(ctx context.Context, s *finemcp.Server, addr string, opts ...StreamableOption) error {
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -277,10 +285,30 @@ func serveStreamable(ctx context.Context, s *finemcp.Server, l net.Listener, add
 	return <-shutdownErr
 }
 
-// isLoopbackAddr reports whether a listen address names a loopback host.
-func isLoopbackAddr(addr string) bool {
+type bindKind int
+
+const (
+	bindOther    bindKind = iota // a specific non-loopback address, or unknown
+	bindLoopback                 // localhost, 127.0.0.0/8, ::1
+	bindWildcard                 // all interfaces: ":8080", "0.0.0.0:8080", "[::]:8080"
+)
+
+// classifyListenAddr says what kind of address a server listens on.
+func classifyListenAddr(addr string) bindKind {
 	host, _, err := net.SplitHostPort(addr)
-	return err == nil && isLoopbackHost(host)
+	if err != nil {
+		return bindOther
+	}
+	if host == "" {
+		return bindWildcard
+	}
+	if ip := net.ParseIP(strings.SplitN(host, "%", 2)[0]); ip != nil && ip.IsUnspecified() {
+		return bindWildcard
+	}
+	if isLoopbackHost(host) {
+		return bindLoopback
+	}
+	return bindOther
 }
 
 // loopbackOriginValidator accepts loopback origins and, when CORS is

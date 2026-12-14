@@ -92,11 +92,32 @@ func TestLoopbackOriginDefault_WithCORS(t *testing.T) {
 	}
 }
 
-func TestLoopbackOriginDefault_NotAppliedElsewhere(t *testing.T) {
+// Wildcard binds also accept loopback connections, so they get the Origin
+// check, but not the Host check: a deployment may be reached under any Host.
+func TestOriginDefault_WildcardBind(t *testing.T) {
 	t.Parallel()
-	for _, addr := range []string{"", ":8080", "0.0.0.0:8080", "example.com:8080"} {
+	for _, addr := range []string{":8080", "0.0.0.0:8080", "[::]:8080"} {
+		url := originServer(t, addr)
+		if got := postInit(t, url, "https://evil.example.com"); got != http.StatusForbidden {
+			t.Errorf("addr %q: foreign origin status = %d, want 403", addr, got)
+		}
+		if got := postInit(t, url, "http://localhost:3000"); got != http.StatusOK {
+			t.Errorf("addr %q: loopback origin status = %d, want 200", addr, got)
+		}
+		if got := postInit(t, url, ""); got != http.StatusOK {
+			t.Errorf("addr %q: no origin status = %d, want 200", addr, got)
+		}
+		if got := postInitHost(t, url, "mcp.example.com"); got != http.StatusOK {
+			t.Errorf("addr %q: public Host status = %d, want 200 (no Host check off loopback)", addr, got)
+		}
+	}
+}
+
+func TestOriginDefault_NotAppliedElsewhere(t *testing.T) {
+	t.Parallel()
+	for _, addr := range []string{"", "example.com:8080", "10.0.0.5:8080"} {
 		if got := postInit(t, originServer(t, addr), "https://evil.example.com"); got != http.StatusOK {
-			t.Errorf("addr %q: status = %d, want 200 (no default off loopback)", addr, got)
+			t.Errorf("addr %q: status = %d, want 200 (no default here)", addr, got)
 		}
 	}
 }
@@ -156,8 +177,8 @@ func TestLoopbackDefault_RejectsForeignHost(t *testing.T) {
 			t.Errorf("Host %q: status = %d, want 403", host, got)
 		}
 	}
-	// No default off loopback or with an explicit validator: no Host check.
-	if got := postInitHost(t, originServer(t, ":8080"), "evil.example.com"); got != http.StatusOK {
+	// No Host check off loopback or with an explicit validator.
+	if got := postInitHost(t, originServer(t, "10.0.0.5:8080"), "evil.example.com"); got != http.StatusOK {
 		t.Errorf("non-loopback bind: status = %d, want 200", got)
 	}
 	open := originServer(t, "127.0.0.1:8080", transport.WithStreamableOriginValidator(func(string) bool { return true }))
