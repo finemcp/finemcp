@@ -16,6 +16,9 @@ jobs:
   goreleaser:
     name: Release
     runs-on: ubuntu-latest
+    env:
+      # Only a push of a v* tag publishes; any other run is a snapshot dry run.
+      IS_RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,18 +37,25 @@ jobs:
       # shows what setup-go installed; it must equal go.mod's toolchain line.
       - name: Check Go toolchain matches go.mod
         run: |
-          want=$(go mod edit -json | jq -r .Toolchain)
+          want=$(go mod edit -json | jq -r '.Toolchain // empty')
           got=$(GOTOOLCHAIN=local go env GOVERSION)
-          echo "go.mod toolchain: $want, installed: $got"
-          test -n "$want" && test "$got" = "$want"
+          echo "go.mod toolchain: ${want:-<none>}, installed: $got"
+          if [ -z "$want" ]; then
+            echo "::error::go.mod has no toolchain line; the release must pin the patched Go"
+            exit 1
+          fi
+          test "$got" = "$want"
 
       - name: Set up QEMU
+        if: env.IS_RELEASE == 'true'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
+        if: env.IS_RELEASE == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Login to GitHub Container Registry
+        if: env.IS_RELEASE == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -57,14 +67,13 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          # Only a tag push publishes; a manual run is always a snapshot.
-          args: release --clean --skip=docker ${{ github.event_name != 'push' && '--snapshot' || '' }}
+          args: release --clean --skip=docker ${{ env.IS_RELEASE != 'true' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'push' && 'release-artifacts' || 'snapshot-artifacts' }}
+          name: ${{ env.IS_RELEASE == 'true' && 'release-artifacts' || 'snapshot-artifacts' }}
           path: dist/
           retention-days: 7
