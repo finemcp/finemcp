@@ -5,10 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/finemcp/finemcp"
 	"github.com/finemcp/finemcp/transport"
@@ -103,49 +101,95 @@ func TestLoopbackOriginDefault_NotAppliedElsewhere(t *testing.T) {
 	}
 }
 
-// StartStreamable must pass its address to the handler it serves.
-func TestStartStreamable_AppliesLoopbackDefault(t *testing.T) {
+// A real server on a bound loopback listener applies the default end to end,
+// including the Host check (httptest clients send Host: 127.0.0.1:port).
+func TestServeStreamable_AppliesLoopbackDefault(t *testing.T) {
 	t.Parallel()
-	for attempt := 0; attempt < 5; attempt++ {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Skipf("cannot listen on loopback: %v", err)
-		}
-		port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
-		_ = l.Close()
-
-		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan error, 1)
-		go func() {
-			done <- transport.StartStreamable(ctx, finemcp.NewServer("test", "1.0"), net.JoinHostPort("127.0.0.1", port))
-		}()
-		url := "http://127.0.0.1:" + port
-		ready := false
-		for i := 0; i < 100 && !ready; i++ {
-			select {
-			case <-done: // lost the port to someone else; pick another
-				i = 100
-			default:
-				if c, err := net.DialTimeout("tcp", "127.0.0.1:"+port, 100*time.Millisecond); err == nil {
-					_ = c.Close()
-					ready = true
-				} else {
-					time.Sleep(20 * time.Millisecond)
-				}
-			}
-		}
-		if !ready {
-			cancel()
-			continue
-		}
-		defer func() { cancel(); <-done }()
-		if got := postInit(t, url, "https://evil.example.com"); got != http.StatusForbidden {
-			t.Errorf("foreign origin: status = %d, want 403", got)
-		}
-		if got := postInit(t, url, ""); got != http.StatusOK {
-			t.Errorf("no origin: status = %d, want 200", got)
-		}
-		return
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("cannot listen on loopback: %v", err)
 	}
-	t.Skip("could not start a server on a free loopback port")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- transport.ServeStreamable(ctx, finemcp.NewServer("test", "1.0"), l) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	})
+	url := "http://" + l.Addr().String()
+	if got := postInit(t, url, "https://evil.example.com"); got != http.StatusForbidden {
+		t.Errorf("foreign origin: status = %d, want 403", got)
+	}
+	if got := postInit(t, url, ""); got != http.StatusOK {
+		t.Errorf("no origin: status = %d, want 200", got)
+	}
+}
+
+func postInitHost(t *testing.T, url, host string) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(initBody()))
+	req.Host = host
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode
+}
+
+// A rebound page's same-origin requests may carry no Origin, but their Host
+// still names the attacker's domain.
+func TestLoopbackDefault_RejectsForeignHost(t *testing.T) {
+	t.Parallel()
+	url := originServer(t, "127.0.0.1:8080")
+	for _, host := range []string{"localhost:8080", "127.0.0.1", "[::1]:8080", "app.localhost"} {
+		if got := postInitHost(t, url, host); got != http.StatusOK {
+			t.Errorf("Host %q: status = %d, want 200", host, got)
+		}
+	}
+	for _, host := range []string{"evil.example.com", "evil.example.com:8080", "localhost.evil.com"} {
+		if got := postInitHost(t, url, host); got != http.StatusForbidden {
+			t.Errorf("Host %q: status = %d, want 403", host, got)
+		}
+	}
+	// No default off loopback or with an explicit validator: no Host check.
+	if got := postInitHost(t, originServer(t, ":8080"), "evil.example.com"); got != http.StatusOK {
+		t.Errorf("non-loopback bind: status = %d, want 200", got)
+	}
+	open := originServer(t, "127.0.0.1:8080", transport.WithStreamableOriginValidator(func(string) bool { return true }))
+	if got := postInitHost(t, open, "evil.example.com"); got != http.StatusOK {
+		t.Errorf("explicit validator: status = %d, want 200", got)
+	}
+}
+
+// CORS() treats "*" as a wildcard only as the sole entry; the default must agree.
+func TestLoopbackDefault_CORSWildcardRule(t *testing.T) {
+	t.Parallel()
+	sole := originServer(t, "127.0.0.1:8080", transport.WithStreamableCORS(transport.CORSOptions{AllowedOrigins: []string{"*"}}))
+	if got := postInit(t, sole, "https://anywhere.example.com"); got != http.StatusOK {
+		t.Errorf("sole wildcard: status = %d, want 200", got)
+	}
+	mixed := originServer(t, "127.0.0.1:8080", transport.WithStreamableCORS(transport.CORSOptions{
+		AllowedOrigins: []string{"*", "https://a.example.com"},
+	}))
+	if got := postInit(t, mixed, "https://anywhere.example.com"); got != http.StatusForbidden {
+		t.Errorf("wildcard among others: status = %d, want 403", got)
+	}
+	if got := postInit(t, mixed, "https://a.example.com"); got != http.StatusOK {
+		t.Errorf("listed origin: status = %d, want 200", got)
+	}
+}
+
+func TestLoopbackDefault_IPv6Zone(t *testing.T) {
+	t.Parallel()
+	if got := postInit(t, originServer(t, "[::1%lo0]:8080"), "https://evil.example.com"); got != http.StatusForbidden {
+		t.Errorf("zoned bind address: status = %d, want 403", got)
+	}
+	if got := postInit(t, originServer(t, "127.0.0.1:8080"), "http://[::1%25lo0]:3000"); got != http.StatusOK {
+		t.Errorf("zoned loopback origin: status = %d, want 200", got)
+	}
 }
