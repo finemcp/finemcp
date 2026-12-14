@@ -295,3 +295,33 @@ func TestServeStreamable_WildcardListener(t *testing.T) {
 		t.Errorf("no origin: status = %d, want 200", got)
 	}
 }
+
+// StreamableHandler cannot know its bind address; the option opts it in.
+func TestStreamableHandler_LoopbackProtectionOption(t *testing.T) {
+	t.Parallel()
+	url := originServer(t, "", transport.WithStreamableLoopbackProtection())
+	if got := postInit(t, url, "https://evil.example.com"); got != http.StatusForbidden {
+		t.Errorf("foreign origin: status = %d, want 403", got)
+	}
+	if got := postInitHost(t, url, "evil.example.com"); got != http.StatusForbidden {
+		t.Errorf("foreign Host: status = %d, want 403", got)
+	}
+	if got := postInit(t, url, ""); got != http.StatusOK {
+		t.Errorf("no origin: status = %d, want 200", got)
+	}
+	// Extension options and an explicit validator still apply.
+	ext := originServer(t, "", transport.WithStreamableLoopbackProtection(),
+		transport.WithStreamableAllowedHosts("mcp.example.com"),
+		transport.WithStreamableCORS(transport.CORSOptions{AllowedOrigins: []string{"https://app.example.com"}}))
+	if got := postInitHost(t, ext, "mcp.example.com"); got != http.StatusOK {
+		t.Errorf("allowed Host: status = %d, want 200", got)
+	}
+	if got := postInit(t, ext, "https://app.example.com"); got != http.StatusOK {
+		t.Errorf("CORS origin: status = %d, want 200", got)
+	}
+	open := originServer(t, "", transport.WithStreamableLoopbackProtection(),
+		transport.WithStreamableOriginValidator(func(string) bool { return true }))
+	if got := postInit(t, open, "https://evil.example.com"); got != http.StatusOK {
+		t.Errorf("explicit validator: status = %d, want 200", got)
+	}
+}

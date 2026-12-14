@@ -98,6 +98,7 @@ curl -X POST http://localhost:8080 -H "Mcp-Session-Id: <session-id>" ...
 | `WithStreamableSessionTimeout(d)` | — | Session inactivity timeout |
 | `WithStreamableGETBufferSize(n)` | — | SSE event buffer size |
 | `WithStreamableOriginValidator(fn)` | loopback origins on loopback and wildcard binds | Custom origin validation; replaces the default |
+| `WithStreamableLoopbackProtection()` | off | Apply the loopback default to a handler from `StreamableHandler` |
 | `WithStreamableAllowedHosts(hosts...)` | — | Extra `Host` names accepted by the loopback default |
 
 ### Origin checking
@@ -110,7 +111,7 @@ To let other origins in, such as a web app or a webview, list them in `WithStrea
 
 `WithStreamableOriginValidator` replaces the default completely, including the `Host` check, so your function is responsible for everything. To accept every origin use `WithStreamableOriginValidator(nil)`.
 
-The default does not apply to a server bound to a specific non-loopback address or to a handler built with `StreamableHandler`, which cannot know where it is served; set a validator there if browsers can reach the server.
+The default does not apply to a server bound to a specific non-loopback address or to a handler built with `StreamableHandler`, which cannot know where it is served. If you mount the handler on your own `http.Server` for a local server, pass `WithStreamableLoopbackProtection()` to get the same checks; otherwise set a validator if browsers can reach the server.
 
 ### Handler
 

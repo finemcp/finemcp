@@ -69,6 +69,18 @@ func WithStreamableOriginValidator(fn func(origin string) bool) StreamableOption
 	return func(h *streamableHandler) { h.originValidator, h.originExplicit = fn, true }
 }
 
+// WithStreamableLoopbackProtection applies the loopback default of
+// StartStreamable (see there) to a handler built with StreamableHandler, which
+// cannot know where it is served. Use it when you mount the handler on your own
+// http.Server for a local or development server: non-loopback Origin and Host
+// headers are rejected, origins from WithStreamableCORS and hosts from
+// WithStreamableAllowedHosts are accepted, and WithStreamableOriginValidator
+// still replaces it. Do not use it on a server reached under a public name
+// unless you list that name with WithStreamableAllowedHosts.
+func WithStreamableLoopbackProtection() StreamableOption {
+	return func(h *streamableHandler) { h.forceProtect = true }
+}
+
 // WithStreamableAllowedHosts adds Host header names, without port, that the
 // loopback default accepts besides localhost and loopback IPs. Use it when a
 // reverse proxy or tunnel on the same machine forwards its public name as Host.
@@ -185,6 +197,7 @@ type streamableHandler struct {
 	getBufferSize   int
 	originValidator func(origin string) bool
 	originExplicit  bool // WithStreamableOriginValidator was given, even with nil
+	forceProtect    bool // WithStreamableLoopbackProtection
 	hostGuard       bool // reject non-loopback Host headers (loopback default)
 	allowedHosts    []string
 	corsOpts        *CORSOptions
@@ -228,7 +241,11 @@ func newStreamableHandler(s *finemcp.Server, addr string, opts []StreamableOptio
 	for _, opt := range opts {
 		opt(h)
 	}
-	if kind := classifyListenAddr(addr); !h.originExplicit && kind != bindOther {
+	kind := classifyListenAddr(addr)
+	if kind == bindOther && h.forceProtect {
+		kind = bindLoopback
+	}
+	if !h.originExplicit && kind != bindOther {
 		h.originValidator = loopbackOriginValidator(h.corsOpts)
 		// A loopback bind has one legitimate set of Host names. A wildcard bind
 		// may be a deployment behind a proxy with any public Host, so only the

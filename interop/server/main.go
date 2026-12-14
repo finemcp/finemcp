@@ -143,7 +143,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("http://%s/\n", ln.Addr())
-	h := http.Handler(transport.StreamableHandler(s))
+	h := http.Handler(transport.StreamableHandler(s, transport.WithStreamableLoopbackProtection()))
 	if *verbose {
 		inner := h
 		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
