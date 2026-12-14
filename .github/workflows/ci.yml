@@ -25,17 +25,7 @@ jobs:
         with:
           go-version: ${{ matrix.go-version }}
           check-latest: true
-
-      - name: Cache Go build and modules
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-            ~/AppData/Local/go-build
-          key: ${{ runner.os }}-go-${{ matrix.go-version }}-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-${{ matrix.go-version }}-
+          cache: true
 
       - name: Show Go env
         run: go env
