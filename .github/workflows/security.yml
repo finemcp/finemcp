@@ -8,6 +8,8 @@ on:
   schedule:
     # Run security scan every Monday at 00:00 UTC
     - cron: '0 0 * * 1'
+  # Allow manual runs, e.g. when the schedule does not fire
+  workflow_dispatch:
 
 permissions:
   contents: read
