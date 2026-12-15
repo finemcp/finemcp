@@ -6,8 +6,9 @@ on:
   pull_request:
     branches: [ main ]
   schedule:
-    # Run security scan every Monday at 00:00 UTC
-    - cron: '0 0 * * 1'
+    # Temporarily daily at 00:17 UTC, to check that the schedule fires again
+    # before v0.2.0 (#17). Then back to Mondays: '17 0 * * 1'.
+    - cron: '17 0 * * *'
   # Allow manual runs, e.g. when the schedule does not fire
   workflow_dispatch:
 
