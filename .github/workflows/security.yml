@@ -6,9 +6,9 @@ on:
   pull_request:
     branches: [ main ]
   schedule:
-    # Temporarily daily at 00:17 UTC, to check that the schedule fires again
-    # before v0.2.0 (#17). Then back to Mondays: '17 0 * * 1'.
-    - cron: '17 0 * * *'
+    # Every Monday at 00:17 UTC. Off the hour, because GitHub delays or
+    # drops more scheduled runs at :00, when load is highest.
+    - cron: '17 0 * * 1'
   # Allow manual runs, e.g. when the schedule does not fire
   workflow_dispatch:
 
